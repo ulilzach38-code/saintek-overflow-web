@@ -657,6 +657,10 @@ function openAuthModal(defaultTab = "login") {
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     errBox.classList.add("hidden");
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
+    const origText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Memproses...";
     try {
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
@@ -668,7 +672,7 @@ function openAuthModal(defaultTab = "login") {
       state.user = res.user;
       closeModal();
       renderAuthArea();
-      await loadNotifications();
+      loadNotifications();
       showToast(`Selamat datang, ${res.user.full_name}!`, "success");
       if (res.user.role === "admin") {
         openAdminDashboard();
@@ -677,6 +681,11 @@ function openAuthModal(defaultTab = "login") {
       }
     } catch (err) {
       showErr(err.message);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
     }
   });
 
@@ -900,8 +909,13 @@ function openAskModal() {
   document.getElementById("cancel-ask").addEventListener("click", closeModal);
   document.getElementById("ask-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const form = e.currentTarget;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const origText = submitBtn.textContent;
     const errBox = document.getElementById("ask-error");
     errBox.classList.add("hidden");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Mengirim...";
     try {
       const created = await apiFetch("/api/questions", {
         method: "POST",
@@ -915,11 +929,18 @@ function openAskModal() {
       });
       closeModal();
       showToast("Pertanyaan berhasil dipublikasikan!", "success");
-      await Promise.all([loadStats(), loadCategories(), loadQuestions(false)]);
-      await openQuestionDetail(created.question_id);
+      state.activeQuestion = created;
+      switchView("detail");
+      renderQuestionDetail(created);
+      Promise.all([loadStats(), loadCategories(), loadQuestions(false)]);
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
     }
   });
 }
@@ -1178,8 +1199,13 @@ function renderQuestionDetail(q) {
       openAuthModal("login");
       return;
     }
+    const form = e.currentTarget;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const origText = submitBtn.textContent;
     const errBox = document.getElementById("answer-error");
     errBox.classList.add("hidden");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Mengirim...";
     try {
       await apiFetch(`/api/questions/${q.question_id}/answers`, {
         method: "POST",
@@ -1189,10 +1215,16 @@ function renderQuestionDetail(q) {
         }),
       });
       showToast("Jawaban berhasil ditambahkan!", "success");
-      await Promise.all([loadStats(), openQuestionDetail(q.question_id)]);
+      await openQuestionDetail(q.question_id);
+      loadStats();
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
     }
   });
 }
