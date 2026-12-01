@@ -5,10 +5,22 @@ Contains AuthService, QuestionService, PencarianService, VoteService, and AdminS
 
 import re
 import secrets
+import threading
 from datetime import datetime, timedelta
 from typing import Any
 
-from database import DBError, DB_PATH, get_connection, hash_password, verify_password
+from database import (
+    DBError,
+    DB_PATH,
+    UnifiedConnection,
+    cache_get,
+    cache_invalidate,
+    cache_set,
+    get_connection,
+    hash_password,
+    is_postgres_configured,
+    verify_password,
+)
 
 
 class ValidationError(Exception):
@@ -75,7 +87,7 @@ class AuthService:
         if not identifier or not password:
             raise ValidationError("Username/email dan password wajib diisi.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             user = conn.execute(
                 """
@@ -104,7 +116,9 @@ class AuthService:
                 (token, user["user_id"], expires_at),
             )
             conn.commit()
-            return {"token": token, "user": self._serialize_user(user)}
+            serialized = self._serialize_user(user)
+            cache_set(self.db_path, f"user:{token}", serialized, ttl=30.0)
+            return {"token": token, "user": serialized}
         finally:
             conn.close()
 
@@ -129,7 +143,7 @@ class AuthService:
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             if conn.execute("SELECT 1 FROM users WHERE LOWER(email) = LOWER(?)", (email,)).fetchone():
                 raise ValidationError("Email sudah terdaftar.", 409)
@@ -154,16 +168,24 @@ class AuthService:
             )
             conn.commit()
             user = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
-            return {"token": token, "user": self._serialize_user(user)}
+            serialized = self._serialize_user(user)
+            cache_invalidate(self.db_path, ("stats",))
+            cache_set(self.db_path, f"user:{token}", serialized, ttl=30.0)
+            return {"token": token, "user": serialized}
         finally:
             conn.close()
 
-    def get_user_by_token(self, token: str | None) -> dict[str, Any] | None:
+    def get_user_by_token(self, token: str | None, conn: UnifiedConnection | None = None) -> dict[str, Any] | None:
         if not token:
             return None
-        conn = get_connection(self.db_path)
+        cached = cache_get(self.db_path, f"user:{token}")
+        if cached is not None:
+            return cached
+
+        own_conn = conn is None
+        active_conn = conn or get_connection(self.db_path)
         try:
-            row = conn.execute(
+            row = active_conn.execute(
                 """
                 SELECT u.*, s.expires_at
                 FROM sessions s
@@ -175,27 +197,41 @@ class AuthService:
             if not row:
                 return None
             if str(row["expires_at"])[:19] < _now_str() or row["account_status"] != "active":
-                conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
-                conn.commit()
+                if active_conn.is_postgres and not active_conn._transactional:
+                    # Delete expired session with autocommit=True directly
+                    active_conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                else:
+                    active_conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    active_conn.commit()
                 return None
-            return self._serialize_user(row)
+            serialized = self._serialize_user(row)
+            cache_set(self.db_path, f"user:{token}", serialized, ttl=30.0)
+            return serialized
         finally:
-            conn.close()
+            if own_conn:
+                active_conn.close()
 
     def logout(self, token: str | None) -> None:
         if not token:
             return
-        conn = get_connection(self.db_path)
+        cache_invalidate(self.db_path, (f"user:{token}",))
+        conn = get_connection(self.db_path, transactional=True)
         try:
             conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
             conn.commit()
         finally:
             conn.close()
 
-    def get_notifications(self, user_id: int) -> list[dict[str, Any]]:
-        conn = get_connection(self.db_path)
+    def get_notifications(self, user_id: int, conn: UnifiedConnection | None = None) -> list[dict[str, Any]]:
+        cache_key = f"notif:{user_id}"
+        cached = cache_get(self.db_path, cache_key)
+        if cached is not None:
+            return cached
+
+        own_conn = conn is None
+        active_conn = conn or get_connection(self.db_path)
         try:
-            rows = conn.execute(
+            rows = active_conn.execute(
                 """
                 SELECT notification_id, message, is_read, created_at
                 FROM notifications
@@ -205,15 +241,19 @@ class AuthService:
                 """,
                 (user_id,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            res = [dict(r) for r in rows]
+            cache_set(self.db_path, cache_key, res, ttl=15.0)
+            return res
         finally:
-            conn.close()
+            if own_conn:
+                active_conn.close()
 
     def mark_notifications_read(self, user_id: int) -> None:
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             conn.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ?", (user_id,))
             conn.commit()
+            cache_invalidate(self.db_path, (f"notif:{user_id}",))
         finally:
             conn.close()
 
@@ -258,13 +298,20 @@ class PencarianService:
         status: str = "All",
         category_id: int | None = None,
         is_search_action: bool = False,
+        conn: UnifiedConnection | None = None,
     ) -> dict[str, Any]:
         cleaned_kw = self.validate_keyword(keyword, is_search_action=is_search_action)
         if status not in self.VALID_STATUSES:
             raise ValidationError("Status filter tidak valid.", 400)
 
+        cache_key = f"search:{status}:{category_id}:{cleaned_kw.lower()}"
+        cached = cache_get(self.db_path, cache_key)
+        if cached is not None:
+            return cached
+
+        own_conn = conn is None
         try:
-            conn = get_connection(self.db_path)
+            active_conn = conn or get_connection(self.db_path)
         except DBError as exc:
             raise ServiceError("Layanan sedang bermasalah") from exc
 
@@ -305,12 +352,12 @@ class PencarianService:
                 WHERE {' AND '.join(where_clauses)}
                 ORDER BY q.created_at DESC, q.question_id DESC
             """
-            rows = conn.execute(sql, params).fetchall()
+            rows = active_conn.execute(sql, params).fetchall()
 
             # Load non-hidden answers text for full-text search across answers too
             answers_by_q: dict[int, list[str]] = {}
             if cleaned_kw:
-                ans_rows = conn.execute(
+                ans_rows = active_conn.execute(
                     "SELECT question_id, answer_text FROM answers WHERE is_hidden = 0"
                 ).fetchall()
                 for ar in ans_rows:
@@ -388,27 +435,53 @@ class PencarianService:
                 else:
                     empty_message = "Belum ada pertanyaan yang tersedia."
 
-            return {
+            payload = {
                 "items": results,
                 "total": len(results),
                 "keyword": cleaned_kw,
                 "status": status,
                 "empty_message": empty_message,
             }
+            cache_set(self.db_path, cache_key, payload, ttl=20.0)
+            return payload
         except DBError as exc:
             raise ServiceError("Layanan sedang bermasalah") from exc
         finally:
-            conn.close()
+            if own_conn:
+                active_conn.close()
+
+
+def _increment_views_async(db_path: str, question_id: int) -> None:
+    def _worker() -> None:
+        conn = None
+        try:
+            conn = get_connection(db_path)
+            conn.execute("UPDATE questions SET views = views + 1 WHERE question_id = ?", (question_id,))
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 class QuestionService:
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
 
-    def list_categories(self) -> list[dict[str, Any]]:
-        conn = get_connection(self.db_path)
+    def list_categories(self, conn: UnifiedConnection | None = None) -> list[dict[str, Any]]:
+        cached = cache_get(self.db_path, "categories")
+        if cached is not None:
+            return cached
+
+        own_conn = conn is None
+        active_conn = conn or get_connection(self.db_path)
         try:
-            rows = conn.execute(
+            rows = active_conn.execute(
                 """
                 SELECT c.category_id, c.category_name, COUNT(q.question_id) AS question_count
                 FROM categories c
@@ -417,38 +490,45 @@ class QuestionService:
                 ORDER BY c.category_name ASC
                 """
             ).fetchall()
-            return [{"category_id": r["category_id"], "category_name": r["category_name"], "question_count": int(r["question_count"])} for r in rows]
+            res = [{"category_id": r["category_id"], "category_name": r["category_name"], "question_count": int(r["question_count"])} for r in rows]
+            cache_set(self.db_path, "categories", res, ttl=30.0)
+            return res
         finally:
-            conn.close()
+            if own_conn:
+                active_conn.close()
 
-    def get_stats(self) -> dict[str, int]:
-        conn = get_connection(self.db_path)
+    def get_stats(self, conn: UnifiedConnection | None = None) -> dict[str, int]:
+        cached = cache_get(self.db_path, "stats")
+        if cached is not None:
+            return cached
+
+        own_conn = conn is None
+        active_conn = conn or get_connection(self.db_path)
         try:
-            row = conn.execute(
+            row = active_conn.execute(
                 """
                 SELECT
-                    COUNT(*) AS total_questions,
-                    SUM(CASE WHEN status = 'Open' THEN 1 ELSE 0 END) AS open_count,
-                    SUM(CASE WHEN status = 'Answered' THEN 1 ELSE 0 END) AS answered_count,
-                    SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved_count
-                FROM questions
-                WHERE is_hidden = 0
+                    (SELECT COUNT(*) FROM questions WHERE is_hidden = 0) AS total_questions,
+                    (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Open') AS open_count,
+                    (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Answered') AS answered_count,
+                    (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Resolved') AS resolved_count,
+                    (SELECT COUNT(*) FROM answers WHERE is_hidden = 0) AS total_answers,
+                    (SELECT COUNT(*) FROM users WHERE role = 'tutor' AND account_status = 'active') AS active_tutors
                 """
             ).fetchone()
-            ans_count = conn.execute("SELECT COUNT(*) AS cnt FROM answers WHERE is_hidden = 0").fetchone()["cnt"]
-            tutor_count = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM users WHERE role = 'tutor' AND account_status = 'active'"
-            ).fetchone()["cnt"]
-            return {
+            res = {
                 "total_questions": int(row["total_questions"] or 0),
                 "open_count": int(row["open_count"] or 0),
                 "answered_count": int(row["answered_count"] or 0),
                 "resolved_count": int(row["resolved_count"] or 0),
-                "total_answers": int(ans_count or 0),
-                "active_tutors": int(tutor_count or 0),
+                "total_answers": int(row["total_answers"] or 0),
+                "active_tutors": int(row["active_tutors"] or 0),
             }
+            cache_set(self.db_path, "stats", res, ttl=30.0)
+            return res
         finally:
-            conn.close()
+            if own_conn:
+                active_conn.close()
 
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         if user["role"] not in ("mahasiswa", "tutor", "admin"):
@@ -472,7 +552,7 @@ class QuestionService:
 
         clean_tags = ", ".join(dict.fromkeys(t.strip().lower() for t in tags.split(",") if t.strip()))
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         q_id: int | None = None
         try:
             if category_name:
@@ -506,6 +586,7 @@ class QuestionService:
                 "question_id",
             )
             conn.commit()
+            cache_invalidate(self.db_path, ("search:", "categories", "stats"))
         finally:
             conn.close()
 
@@ -517,6 +598,16 @@ class QuestionService:
         current_user: dict[str, Any] | None = None,
         increment_view: bool = True,
     ) -> dict[str, Any]:
+        uid = int(current_user["user_id"]) if current_user else -1
+        cache_key = f"qdetail:{question_id}:u{uid}"
+        cached = cache_get(self.db_path, cache_key)
+        if cached is not None:
+            res = dict(cached)
+            if increment_view:
+                res["views"] = (res.get("views") or 0) + 1
+                _increment_views_async(self.db_path, question_id)
+            return res
+
         conn = get_connection(self.db_path)
         try:
             q_row = conn.execute(
@@ -533,16 +624,13 @@ class QuestionService:
             if not q_row:
                 raise ValidationError("Pertanyaan tidak ditemukan atau telah dihapus.", 404)
 
-            if increment_view:
-                conn.execute("UPDATE questions SET views = views + 1 WHERE question_id = ?", (question_id,))
-                conn.commit()
-
             ans_rows = conn.execute(
                 """
                 SELECT a.*, u.username AS author_username, u.full_name AS author_name,
                        u.role AS author_role, u.prodi AS author_prodi,
                        COALESCE(AVG(COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
-                       COUNT(v.vote_id) AS rating_count
+                       COUNT(v.vote_id) AS rating_count,
+                       MAX(CASE WHEN v.user_id = ? THEN COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END) ELSE NULL END) AS user_rating
                 FROM answers a
                 JOIN users u ON u.user_id = a.user_id
                 LEFT JOIN votes v ON v.answer_id = a.answer_id
@@ -550,20 +638,15 @@ class QuestionService:
                 GROUP BY a.answer_id, u.username, u.full_name, u.role, u.prodi
                 ORDER BY a.is_accepted DESC, avg_rating DESC, rating_count DESC, a.created_at ASC
                 """,
-                (question_id,),
+                (uid, question_id),
             ).fetchall()
 
-            user_votes: dict[int, int] = {}
-            if current_user and ans_rows:
-                v_rows = conn.execute(
-                    """
-                    SELECT answer_id, COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END) AS rating
-                    FROM votes
-                    WHERE user_id = ? AND answer_id IN ({})
-                    """.format(",".join("?" for _ in ans_rows)),
-                    [current_user["user_id"], *[r["answer_id"] for r in ans_rows]],
-                ).fetchall()
-                user_votes = {v["answer_id"]: int(v["rating"]) for v in v_rows}
+            if increment_view:
+                if is_postgres_configured(self.db_path):
+                    _increment_views_async(self.db_path, question_id)
+                else:
+                    conn.execute("UPDATE questions SET views = views + 1 WHERE question_id = ?", (question_id,))
+                    conn.commit()
 
             question = dict(q_row)
             if increment_view:
@@ -574,10 +657,11 @@ class QuestionService:
                 ad = dict(a)
                 ad["avg_rating"] = round(float(ad.get("avg_rating") or 0), 1)
                 ad["rating_count"] = int(ad.get("rating_count") or 0)
-                ad["user_rating"] = user_votes.get(a["answer_id"])
+                ad["user_rating"] = int(ad["user_rating"]) if ad.get("user_rating") is not None else None
                 answers.append(ad)
 
             question["answers"] = answers
+            cache_set(self.db_path, cache_key, question, ttl=20.0)
             return question
         finally:
             conn.close()
@@ -588,7 +672,7 @@ class QuestionService:
         if not answer_text or len(answer_text) < 10:
             raise ValidationError("Jawaban tidak boleh kosong dan minimal 10 karakter.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             q_row = conn.execute(
                 "SELECT question_id, user_id, title, status, is_hidden FROM questions WHERE question_id = ?",
@@ -614,6 +698,7 @@ class QuestionService:
                     ),
                 )
             conn.commit()
+            cache_invalidate(self.db_path, ("search:", "stats", f"qdetail:{question_id}:", f"notif:{q_row['user_id']}"))
             row = conn.execute(
                 """
                 SELECT a.*, u.username AS author_username, u.full_name AS author_name,
@@ -633,7 +718,7 @@ class QuestionService:
             conn.close()
 
     def resolve_question(self, question_id: int, user: dict[str, Any], answer_id: int | None = None) -> dict[str, Any]:
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             q_row = conn.execute(
                 "SELECT * FROM questions WHERE question_id = ? AND is_hidden = 0",
@@ -664,6 +749,7 @@ class QuestionService:
 
             conn.execute("UPDATE questions SET status = 'Resolved' WHERE question_id = ?", (question_id,))
             conn.commit()
+            cache_invalidate(self.db_path, ("search:", "stats", f"qdetail:{question_id}:"))
         finally:
             conn.close()
 
@@ -679,7 +765,7 @@ class QuestionService:
         if not reason or len(reason) < 5:
             raise ValidationError("Alasan pelaporan minimal 5 karakter.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             if question_id:
                 exists = conn.execute("SELECT 1 FROM questions WHERE question_id = ? AND is_hidden = 0", (question_id,)).fetchone()
@@ -726,10 +812,10 @@ class VoteService:
 
         vote_type = "upvote" if rating_val >= 4 else "downvote"
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             ans = conn.execute(
-                "SELECT answer_id, score, is_hidden FROM answers WHERE answer_id = ?",
+                "SELECT answer_id, question_id, score, is_hidden FROM answers WHERE answer_id = ?",
                 (answer_id,),
             ).fetchone()
             if not ans or ans["is_hidden"]:
@@ -773,6 +859,7 @@ class VoteService:
 
             conn.execute("UPDATE answers SET score = ? WHERE answer_id = ?", (total_stars, answer_id))
             conn.commit()
+            cache_invalidate(self.db_path, (f"qdetail:{ans['question_id']}:", "search:"))
             return {
                 "answer_id": answer_id,
                 "avg_rating": avg_rating,
@@ -849,7 +936,7 @@ class AdminService:
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             if conn.execute("SELECT 1 FROM users WHERE LOWER(email) = LOWER(?)", (email,)).fetchone():
                 raise ValidationError("Email sudah terdaftar.", 409)
@@ -867,6 +954,7 @@ class AdminService:
                 "user_id",
             )
             conn.commit()
+            cache_invalidate(self.db_path, ("stats",))
             row = conn.execute(
                 "SELECT user_id, username, full_name, nim, prodi, email, role, account_status, created_at FROM users WHERE user_id = ?",
                 (new_user_id,),
@@ -877,7 +965,7 @@ class AdminService:
 
     def update_user(self, admin: dict[str, Any], target_user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         self._ensure_admin(admin)
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             existing = conn.execute("SELECT * FROM users WHERE user_id = ?", (target_user_id,)).fetchone()
             if not existing:
@@ -935,6 +1023,7 @@ class AdminService:
                     )
 
             conn.commit()
+            cache_invalidate(self.db_path)
             row = conn.execute(
                 "SELECT user_id, username, full_name, nim, prodi, email, role, account_status, created_at FROM users WHERE user_id = ?",
                 (target_user_id,),
@@ -948,7 +1037,7 @@ class AdminService:
         if target_user_id == admin["user_id"]:
             raise ValidationError("Anda tidak dapat menghapus akun Admin yang sedang aktif.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             existing = conn.execute("SELECT user_id, username FROM users WHERE user_id = ?", (target_user_id,)).fetchone()
             if not existing:
@@ -957,6 +1046,7 @@ class AdminService:
             conn.execute("UPDATE users SET account_status = 'deleted' WHERE user_id = ?", (target_user_id,))
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
             conn.commit()
+            cache_invalidate(self.db_path)
             return {"message": f"Akun {existing['username']} telah dihapus dan sesi aktifnya diputus."}
         finally:
             conn.close()
@@ -1064,7 +1154,7 @@ class AdminService:
         if action == "delete" and not reason:
             raise ValidationError("Pilih alasan pelanggaran sebelum menghapus konten.", 400)
 
-        conn = get_connection(self.db_path)
+        conn = get_connection(self.db_path, transactional=True)
         try:
             q_id = int(content_id) if content_type == "question" else None
             a_id = int(content_id) if content_type == "answer" else None
@@ -1140,6 +1230,7 @@ class AdminService:
                 (admin["user_id"], q_id, a_id, action, log_reason, f"Moderasi {content_type} #{content_id}"),
             )
             conn.commit()
+            cache_invalidate(self.db_path)
             return {"message": "Tindakan moderasi berhasil diproses.", "author_id": author_id}
         finally:
             conn.close()
