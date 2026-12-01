@@ -232,12 +232,90 @@ function setupImagePicker(prefix, pasteTargetId = null) {
   };
 }
 
+const FST_PRODI_LIST = [
+  "Teknik Informatika",
+  "Sistem Informasi",
+  "Teknik Pertambangan",
+  "Agribisnis",
+  "Matematika",
+  "Fisika",
+  "Kimia",
+  "Biologi",
+];
+
+function applyStats(stats) {
+  if (!stats) return;
+  state.stats = stats;
+  document.getElementById("stat-questions").textContent = stats.total_questions;
+  document.getElementById("stat-answers").textContent = stats.total_answers;
+  document.getElementById("stat-tutors").textContent = stats.active_tutors;
+  document.getElementById("count-all").textContent = stats.total_questions;
+  document.getElementById("count-open").textContent = stats.open_count;
+  document.getElementById("count-answered").textContent = stats.answered_count;
+  document.getElementById("count-resolved").textContent = stats.resolved_count;
+}
+
+function renderNotificationsList(items) {
+  state.notifications = items || [];
+  const unread = state.notifications.filter((n) => !n.is_read).length;
+  const badge = document.getElementById("notif-badge");
+  badge.textContent = String(unread);
+  badge.classList.toggle("hidden", unread === 0);
+
+  const list = document.getElementById("notif-list");
+  if (!state.notifications.length) {
+    list.innerHTML = `<div class="notif-item muted-xs">Belum ada notifikasi.</div>`;
+  } else {
+    list.innerHTML = state.notifications
+      .map(
+        (n) => `
+        <div class="notif-item ${n.is_read ? "" : "unread"}">
+          <div>${escapeHtml(n.message)}</div>
+          <div class="muted-xs">${formatDate(n.created_at)}</div>
+        </div>`
+      )
+      .join("");
+  }
+}
+
+function closeMobileFiltersIfOpen() {
+  const body = document.getElementById("sidebar-filters-body");
+  const toggle = document.getElementById("mobile-filter-toggle");
+  const chevron = document.getElementById("mobile-filter-chevron");
+  if (body && body.classList.contains("is-open")) {
+    body.classList.remove("is-open");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    if (chevron) chevron.textContent = "▾";
+  }
+}
+
+function updateMobileFilterLabel() {
+  const label = document.getElementById("mobile-filter-label");
+  if (!label) return;
+  const cat = state.categoryId !== null ? state.categories.find((c) => c.category_id === state.categoryId) : null;
+  const catText = cat ? cat.category_name : "Semua Mata Kuliah";
+  label.textContent = `Filter: ${state.status} • ${catText}`;
+}
+
 // --- Initialization ---
 async function init() {
   initTheme();
   bindGlobalEvents();
-  await Promise.all([loadCurrentUser(), loadCategories(), loadStats()]);
-  await loadQuestions(false);
+  try {
+    const boot = await apiFetch("/api/bootstrap");
+    state.user = boot.user || null;
+    renderAuthArea();
+    if (state.user) renderNotificationsList(boot.notifications || []);
+    state.categories = boot.categories || [];
+    renderCategories();
+    applyStats(boot.stats);
+    state.questions = boot.questions?.items || [];
+    renderQuestionList(boot.questions?.empty_message);
+    updateMobileFilterLabel();
+  } catch {
+    await Promise.all([loadCurrentUser(), loadCategories(), loadStats()]);
+    await loadQuestions(false);
+  }
 }
 
 function initTheme() {
@@ -294,11 +372,34 @@ function bindGlobalEvents() {
     await loadQuestions(true);
   });
 
+  // Collapsible Filter Status & Kategori (mobile drawer + individual card toggles)
+  const mobileToggle = document.getElementById("mobile-filter-toggle");
+  const mobileFiltersBody = document.getElementById("sidebar-filters-body");
+  const mobileChevron = document.getElementById("mobile-filter-chevron");
+  if (mobileToggle && mobileFiltersBody) {
+    mobileToggle.addEventListener("click", () => {
+      const open = mobileFiltersBody.classList.toggle("is-open");
+      mobileToggle.setAttribute("aria-expanded", String(open));
+      if (mobileChevron) mobileChevron.textContent = open ? "▴" : "▾";
+    });
+  }
+
+  document.querySelectorAll(".collapsible-header").forEach((hdr) => {
+    hdr.addEventListener("click", () => {
+      const card = hdr.closest(".collapsible-card");
+      if (!card) return;
+      const collapsed = card.classList.toggle("is-collapsed");
+      hdr.setAttribute("aria-expanded", String(!collapsed));
+    });
+  });
+
   // Status filter buttons (left sidebar + mobile tabs)
   document.querySelectorAll("#status-nav .nav-pill, #status-tabs-mobile .chip").forEach((btn) => {
     btn.addEventListener("click", async () => {
       state.status = btn.dataset.status;
       syncStatusUI();
+      updateMobileFilterLabel();
+      closeMobileFiltersIfOpen();
       switchView("forum");
       await loadQuestions(false);
     });
@@ -333,32 +434,6 @@ function bindGlobalEvents() {
     if (!wrapper.contains(e.target)) {
       document.getElementById("notif-dropdown").classList.add("hidden");
     }
-  });
-
-  // Demo quick-login buttons
-  document.querySelectorAll(".demo-login-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        const res = await apiFetch("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ identifier: btn.dataset.user, password: btn.dataset.pass }),
-        });
-        state.user = res.user;
-        renderAuthArea();
-        await loadNotifications();
-        showToast(`Berhasil masuk sebagai ${res.user.full_name} (${roleLabel(res.user.role)})`, "success");
-        if (res.user.role === "admin") {
-          openAdminDashboard();
-        } else if (state.view === "detail" && state.activeQuestion) {
-          await openQuestionDetail(state.activeQuestion.question_id);
-        } else {
-          switchView("forum");
-          await loadQuestions(false);
-        }
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    });
   });
 
   // Admin tabs & filters
@@ -477,26 +552,7 @@ async function loadNotifications() {
   if (!state.user) return;
   try {
     const res = await apiFetch("/api/notifications");
-    state.notifications = res.items || [];
-    const unread = state.notifications.filter((n) => !n.is_read).length;
-    const badge = document.getElementById("notif-badge");
-    badge.textContent = String(unread);
-    badge.classList.toggle("hidden", unread === 0);
-
-    const list = document.getElementById("notif-list");
-    if (!state.notifications.length) {
-      list.innerHTML = `<div class="notif-item muted-xs">Belum ada notifikasi.</div>`;
-    } else {
-      list.innerHTML = state.notifications
-        .map(
-          (n) => `
-          <div class="notif-item ${n.is_read ? "" : "unread"}">
-            <div>${escapeHtml(n.message)}</div>
-            <div class="muted-xs">${formatDate(n.created_at)}</div>
-          </div>`
-        )
-        .join("");
-    }
+    renderNotificationsList(res.items || []);
   } catch {
     // ignore
   }
@@ -519,9 +575,6 @@ function openAuthModal(defaultTab = "login") {
       <div class="form-group">
         <label for="login-password">Password</label>
         <input type="password" class="form-control" id="login-password" placeholder="Masukkan password" required />
-      </div>
-      <div class="muted-xs" style="margin-bottom:0.8rem;">
-        Akun Demo: <code>ulil.ahmad / mahasiswa123</code> | <code>nafisyatul.az / tutor123</code> | <code>admin.saintek / admin123</code>
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-outline" id="cancel-auth">Batal</button>
@@ -548,7 +601,9 @@ function openAuthModal(defaultTab = "login") {
       </div>
       <div class="form-group">
         <label for="reg-prodi">Program Studi</label>
-        <input class="form-control" id="reg-prodi" value="Teknik Informatika" />
+        <select class="form-control" id="reg-prodi">
+          ${FST_PRODI_LIST.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("")}
+        </select>
       </div>
       <div class="form-group">
         <label for="reg-role">Peran (Role)</label>
@@ -682,6 +737,8 @@ function renderCategories() {
     btn.addEventListener("click", async () => {
       state.categoryId = btn.dataset.cat === "all" ? null : Number(btn.dataset.cat);
       renderCategories();
+      updateMobileFilterLabel();
+      closeMobileFiltersIfOpen();
       switchView("forum");
       await loadQuestions(false);
     });
@@ -690,14 +747,7 @@ function renderCategories() {
 
 async function loadStats() {
   const stats = await apiFetch("/api/stats");
-  state.stats = stats;
-  document.getElementById("stat-questions").textContent = stats.total_questions;
-  document.getElementById("stat-answers").textContent = stats.total_answers;
-  document.getElementById("stat-tutors").textContent = stats.active_tutors;
-  document.getElementById("count-all").textContent = stats.total_questions;
-  document.getElementById("count-open").textContent = stats.open_count;
-  document.getElementById("count-answered").textContent = stats.answered_count;
-  document.getElementById("count-resolved").textContent = stats.resolved_count;
+  applyStats(stats);
 }
 
 function syncStatusUI() {
@@ -809,8 +859,8 @@ function renderQuestionList(emptyMessage) {
 
 // --- Ask Question Modal (FR-02, FR-07) ---
 function openAskModal() {
-  const catOptions = state.categories
-    .map((c) => `<option value="${c.category_id}">${escapeHtml(c.category_name)}</option>`)
+  const catSuggestions = state.categories
+    .map((c) => `<option value="${escapeHtml(c.category_name)}"></option>`)
     .join("");
 
   openModal(
@@ -820,18 +870,18 @@ function openAskModal() {
     <form id="ask-form" novalidate>
       <div class="form-group">
         <label for="ask-title">Judul Pertanyaan *</label>
-        <input class="form-control" id="ask-title" placeholder="Contoh: Bagaimana cara kerja normalisasi 3NF pada SQL?" />
+        <input class="form-control" id="ask-title" placeholder="Contoh: Bagaimana cara menentukan titik ekuivalen titrasi asam-basa?" />
       </div>
       <div class="form-group">
-        <label for="ask-category">Kategori Mata Kuliah *</label>
-        <select class="form-control" id="ask-category">
-          <option value="">-- Pilih Kategori --</option>
-          ${catOptions}
-        </select>
+        <label for="ask-category-name">Mata Kuliah / Topik Bidang *</label>
+        <input class="form-control" id="ask-category-name" list="ask-cat-suggestions" placeholder="Ketik mata kuliah (misal: Fisika Dasar, Basis Data, Agribisnis, Biologi Sel)" autocomplete="off" />
+        <datalist id="ask-cat-suggestions">
+          ${catSuggestions}
+        </datalist>
       </div>
       <div class="form-group">
         <label for="ask-tags">Tag Topik (pisahkan dengan koma)</label>
-        <input class="form-control" id="ask-tags" placeholder="Contoh: basis data, normalisasi, sql" />
+        <input class="form-control" id="ask-tags" placeholder="Contoh: kimia analitik, titrasi, praktikum" />
       </div>
       <div class="form-group">
         <label for="ask-desc">Detail Pertanyaan *</label>
@@ -857,7 +907,7 @@ function openAskModal() {
         method: "POST",
         body: JSON.stringify({
           title: document.getElementById("ask-title").value,
-          category_id: document.getElementById("ask-category").value,
+          category_name: document.getElementById("ask-category-name").value,
           tags: document.getElementById("ask-tags").value,
           description: document.getElementById("ask-desc").value,
           image_url: askPicker.getValue(),
@@ -948,14 +998,14 @@ function renderQuestionDetail(q) {
       ${
         q.answers.length
           ? q.answers
-              .map(
-                (a) => `
+              .map((a) => {
+                const userStars = a.user_rating || 0;
+                const displayStars = userStars || Math.round(a.avg_rating || 0);
+                const ratingSummary = a.rating_count
+                  ? `<span class="rating-avg-badge">★ ${Number(a.avg_rating).toFixed(1)}</span> <span>(${a.rating_count} penilaian)</span>`
+                  : `<span>Belum ada rating</span>`;
+                return `
           <div class="card answer-card ${a.is_accepted ? "accepted" : ""}" data-aid="${a.answer_id}">
-            <div class="vote-box">
-              <button type="button" class="vote-btn ${a.user_vote === "upvote" ? "active-up" : ""}" data-vote="upvote" data-aid="${a.answer_id}" title="Upvote">▲</button>
-              <span class="vote-score" id="score-${a.answer_id}">${a.score}</span>
-              <button type="button" class="vote-btn ${a.user_vote === "downvote" ? "active-down" : ""}" data-vote="downvote" data-aid="${a.answer_id}" title="Downvote">▼</button>
-            </div>
             <div class="answer-main">
               <div class="q-card-top">
                 <span class="role-badge role-${escapeHtml(a.author_role)}">${roleLabel(a.author_role)}</span>
@@ -970,6 +1020,21 @@ function renderQuestionDetail(q) {
                   ? `<div class="attachment-wrap"><img src="${escapeHtml(a.image_url)}" alt="Lampiran jawaban" class="attachment-img zoomable-img" data-title="Lampiran Jawaban (${escapeHtml(a.author_name)})" /></div>`
                   : ""
               }
+              <div class="rating-bar" data-aid="${a.answer_id}">
+                <div class="star-row" role="group" aria-label="Beri rating bintang">
+                  ${[1, 2, 3, 4, 5]
+                    .map(
+                      (star) => `
+                    <button type="button" class="star-btn ${star <= displayStars ? "filled" : ""}" data-star="${star}" data-aid="${a.answer_id}" title="Beri ${star} bintang">★</button>
+                  `
+                    )
+                    .join("")}
+                </div>
+                <div class="rating-meta" id="rating-meta-${a.answer_id}">
+                  ${ratingSummary}
+                  ${userStars ? `<span class="muted-xs">&bull; Rating Anda: ${userStars}★</span>` : ""}
+                </div>
+              </div>
               <div class="answer-footer">
                 <span>${escapeHtml(a.author_prodi)}</span>
                 <div style="display:flex; gap:0.45rem;">
@@ -982,8 +1047,8 @@ function renderQuestionDetail(q) {
                 </div>
               </div>
             </div>
-          </div>`
-              )
+          </div>`;
+              })
               .join("")
           : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah Tutor atau Mahasiswa pertama yang membantu menjawab!</p></div>`
       }
@@ -1015,28 +1080,45 @@ function renderQuestionDetail(q) {
     loadQuestions(false);
   });
 
-  // Voting buttons (FR-06)
-  view.querySelectorAll(".vote-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!state.user) {
-        showToast("Silakan login untuk memberikan vote.", "error");
-        openAuthModal("login");
-        return;
-      }
-      const aid = Number(btn.dataset.aid);
-      const voteType = btn.dataset.vote;
-      try {
-        const res = await apiFetch(`/api/answers/${aid}/vote`, {
-          method: "POST",
-          body: JSON.stringify({ vote_type: voteType }),
-        });
-        document.getElementById(`score-${aid}`).textContent = res.score;
-        const card = btn.closest(".vote-box");
-        card.querySelector('[data-vote="upvote"]').classList.toggle("active-up", res.user_vote === "upvote");
-        card.querySelector('[data-vote="downvote"]').classList.toggle("active-down", res.user_vote === "downvote");
-      } catch (err) {
-        showToast(err.message, "error");
-      }
+  // Star Rating buttons (FR-06)
+  view.querySelectorAll(".rating-bar").forEach((bar) => {
+    const aid = Number(bar.dataset.aid);
+    const stars = [...bar.querySelectorAll(".star-btn")];
+
+    stars.forEach((btn) => {
+      const starVal = Number(btn.dataset.star);
+      btn.addEventListener("mouseenter", () => {
+        stars.forEach((s) => s.classList.toggle("preview", Number(s.dataset.star) <= starVal));
+      });
+      btn.addEventListener("mouseleave", () => {
+        stars.forEach((s) => s.classList.remove("preview"));
+      });
+      btn.addEventListener("click", async () => {
+        if (!state.user) {
+          showToast("Silakan login untuk memberikan rating bintang.", "error");
+          openAuthModal("login");
+          return;
+        }
+        try {
+          const res = await apiFetch(`/api/answers/${aid}/vote`, {
+            method: "POST",
+            body: JSON.stringify({ rating: starVal }),
+          });
+          const activeCount = res.user_rating || Math.round(res.avg_rating || 0);
+          stars.forEach((s) => {
+            s.classList.remove("preview");
+            s.classList.toggle("filled", Number(s.dataset.star) <= activeCount);
+          });
+          const metaEl = document.getElementById(`rating-meta-${aid}`);
+          const avgHtml = res.rating_count
+            ? `<span class="rating-avg-badge">★ ${Number(res.avg_rating).toFixed(1)}</span> <span>(${res.rating_count} penilaian)</span>`
+            : `<span>Belum ada rating</span>`;
+          const userHtml = res.user_rating ? `<span class="muted-xs">&bull; Rating Anda: ${res.user_rating}★</span>` : "";
+          metaEl.innerHTML = `${avgHtml} ${userHtml}`;
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
     });
   });
 
@@ -1264,7 +1346,10 @@ function openAdminUserModal(userObj) {
       </div>
       <div class="form-group">
         <label>Program Studi</label>
-        <input class="form-control" id="au-prodi" value="${escapeHtml(userObj?.prodi || "Teknik Informatika")}" />
+        <input class="form-control" id="au-prodi" list="admin-prodi-list" value="${escapeHtml(userObj?.prodi || "Teknik Informatika")}" />
+        <datalist id="admin-prodi-list">
+          ${FST_PRODI_LIST.map((p) => `<option value="${escapeHtml(p)}"></option>`).join("")}
+        </datalist>
       </div>
       <div class="form-group">
         <label>Role</label>
