@@ -410,13 +410,14 @@ class QuestionService:
         try:
             rows = conn.execute(
                 """
-                SELECT c.category_id, c.category_name,
-                       (SELECT COUNT(*) FROM questions q WHERE q.category_id = c.category_id AND q.is_hidden = 0) AS question_count
+                SELECT c.category_id, c.category_name, COUNT(q.question_id) AS question_count
                 FROM categories c
+                JOIN questions q ON q.category_id = c.category_id AND q.is_hidden = 0
+                GROUP BY c.category_id, c.category_name
                 ORDER BY c.category_name ASC
                 """
             ).fetchall()
-            return [dict(r) for r in rows]
+            return [{"category_id": r["category_id"], "category_name": r["category_name"], "question_count": int(r["question_count"])} for r in rows]
         finally:
             conn.close()
 
@@ -457,27 +458,44 @@ class QuestionService:
         description = (payload.get("description") or "").strip()
         tags = (payload.get("tags") or "").strip()
         category_id = payload.get("category_id")
+        category_name = " ".join((payload.get("category_name") or "").split())
         image_url = _validate_image_data(payload.get("image_url"))
 
-        if not title or not description or not category_id:
-            raise ValidationError("Judul, deskripsi, dan kategori pertanyaan wajib diisi.", 400)
+        if not title or not description or (not category_id and not category_name):
+            raise ValidationError("Judul, deskripsi, dan kategori mata kuliah wajib diisi.", 400)
         if len(title) < 8:
             raise ValidationError("Judul pertanyaan minimal 8 karakter agar jelas.", 400)
         if len(description) < 15:
             raise ValidationError("Deskripsi pertanyaan minimal 15 karakter.", 400)
-
-        try:
-            cat_id_int = int(category_id)
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("Kategori tidak valid.", 400) from exc
+        if category_name and (len(category_name) < 2 or len(category_name) > 80):
+            raise ValidationError("Nama mata kuliah harus antara 2 hingga 80 karakter.", 400)
 
         clean_tags = ", ".join(dict.fromkeys(t.strip().lower() for t in tags.split(",") if t.strip()))
 
         conn = get_connection(self.db_path)
+        q_id: int | None = None
         try:
-            cat = conn.execute("SELECT 1 FROM categories WHERE category_id = ?", (cat_id_int,)).fetchone()
-            if not cat:
-                raise ValidationError("Kategori tidak ditemukan.", 404)
+            if category_name:
+                existing_cat = conn.execute(
+                    "SELECT category_id FROM categories WHERE LOWER(category_name) = LOWER(?)",
+                    (category_name,),
+                ).fetchone()
+                if existing_cat:
+                    cat_id_int = int(existing_cat["category_id"])
+                else:
+                    cat_id_int = conn.insert_returning(
+                        "INSERT INTO categories (category_name) VALUES (?)",
+                        (category_name,),
+                        "category_id",
+                    )
+            else:
+                try:
+                    cat_id_int = int(category_id)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError("Kategori tidak valid.", 400) from exc
+                cat = conn.execute("SELECT 1 FROM categories WHERE category_id = ?", (cat_id_int,)).fetchone()
+                if not cat:
+                    raise ValidationError("Kategori tidak ditemukan.", 404)
 
             q_id = conn.insert_returning(
                 """
@@ -488,9 +506,10 @@ class QuestionService:
                 "question_id",
             )
             conn.commit()
-            return self.get_question_detail(q_id, current_user=user, increment_view=False)
         finally:
             conn.close()
+
+        return self.get_question_detail(q_id, current_user=user, increment_view=False)
 
     def get_question_detail(
         self,
@@ -521,25 +540,30 @@ class QuestionService:
             ans_rows = conn.execute(
                 """
                 SELECT a.*, u.username AS author_username, u.full_name AS author_name,
-                       u.role AS author_role, u.prodi AS author_prodi
+                       u.role AS author_role, u.prodi AS author_prodi,
+                       COALESCE(AVG(COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
+                       COUNT(v.vote_id) AS rating_count
                 FROM answers a
                 JOIN users u ON u.user_id = a.user_id
+                LEFT JOIN votes v ON v.answer_id = a.answer_id
                 WHERE a.question_id = ? AND a.is_hidden = 0
-                ORDER BY a.is_accepted DESC, a.score DESC, a.created_at ASC
+                GROUP BY a.answer_id, u.username, u.full_name, u.role, u.prodi
+                ORDER BY a.is_accepted DESC, avg_rating DESC, rating_count DESC, a.created_at ASC
                 """,
                 (question_id,),
             ).fetchall()
 
-            user_votes: dict[int, str] = {}
+            user_votes: dict[int, int] = {}
             if current_user and ans_rows:
                 v_rows = conn.execute(
                     """
-                    SELECT answer_id, vote_type FROM votes
+                    SELECT answer_id, COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END) AS rating
+                    FROM votes
                     WHERE user_id = ? AND answer_id IN ({})
                     """.format(",".join("?" for _ in ans_rows)),
                     [current_user["user_id"], *[r["answer_id"] for r in ans_rows]],
                 ).fetchall()
-                user_votes = {v["answer_id"]: v["vote_type"] for v in v_rows}
+                user_votes = {v["answer_id"]: int(v["rating"]) for v in v_rows}
 
             question = dict(q_row)
             if increment_view:
@@ -548,7 +572,9 @@ class QuestionService:
             answers = []
             for a in ans_rows:
                 ad = dict(a)
-                ad["user_vote"] = user_votes.get(a["answer_id"])
+                ad["avg_rating"] = round(float(ad.get("avg_rating") or 0), 1)
+                ad["rating_count"] = int(ad.get("rating_count") or 0)
+                ad["user_rating"] = user_votes.get(a["answer_id"])
                 answers.append(ad)
 
             question["answers"] = answers
@@ -599,7 +625,9 @@ class QuestionService:
                 (ans_id,),
             ).fetchone()
             res = dict(row)
-            res["user_vote"] = None
+            res["avg_rating"] = 0.0
+            res["rating_count"] = 0
+            res["user_rating"] = None
             return res
         finally:
             conn.close()
@@ -636,9 +664,10 @@ class QuestionService:
 
             conn.execute("UPDATE questions SET status = 'Resolved' WHERE question_id = ?", (question_id,))
             conn.commit()
-            return self.get_question_detail(question_id, current_user=user, increment_view=False)
         finally:
             conn.close()
+
+        return self.get_question_detail(question_id, current_user=user, increment_view=False)
 
     def report_content(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         question_id = payload.get("question_id")
@@ -679,9 +708,23 @@ class VoteService:
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
 
-    def toggle_vote(self, answer_id: int, user: dict[str, Any], vote_type: str) -> dict[str, Any]:
-        if vote_type not in ("upvote", "downvote"):
-            raise ValidationError("Tipe vote harus 'upvote' atau 'downvote'.", 400)
+    def toggle_vote(self, answer_id: int, user: dict[str, Any], payload: dict[str, Any] | str) -> dict[str, Any]:
+        rating_val: int | None = None
+        if isinstance(payload, dict):
+            if payload.get("rating") is not None:
+                try:
+                    rating_val = int(payload["rating"])
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError("Rating bintang harus berupa angka 1 sampai 5.", 400) from exc
+            elif payload.get("vote_type") in ("upvote", "downvote"):
+                rating_val = 5 if payload["vote_type"] == "upvote" else 1
+        elif payload in ("upvote", "downvote"):
+            rating_val = 5 if payload == "upvote" else 1
+
+        if rating_val is None or rating_val < 1 or rating_val > 5:
+            raise ValidationError("Rating bintang harus bernilai antara 1 hingga 5.", 400)
+
+        vote_type = "upvote" if rating_val >= 4 else "downvote"
 
         conn = get_connection(self.db_path)
         try:
@@ -693,37 +736,50 @@ class VoteService:
                 raise ValidationError("Jawaban tidak ditemukan.", 404)
 
             existing = conn.execute(
-                "SELECT vote_id, vote_type FROM votes WHERE user_id = ? AND answer_id = ?",
+                "SELECT vote_id, COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END) AS rating FROM votes WHERE user_id = ? AND answer_id = ?",
                 (user["user_id"], answer_id),
             ).fetchone()
 
-            delta = 0
-            new_user_vote: str | None = vote_type
-            val = 1 if vote_type == "upvote" else -1
-
+            new_user_rating: int | None = rating_val
             if existing is None:
                 conn.execute(
-                    "INSERT INTO votes (user_id, answer_id, vote_type) VALUES (?, ?, ?)",
-                    (user["user_id"], answer_id, vote_type),
+                    "INSERT INTO votes (user_id, answer_id, vote_type, rating) VALUES (?, ?, ?, ?)",
+                    (user["user_id"], answer_id, vote_type, rating_val),
                 )
-                delta = val
-            elif existing["vote_type"] == vote_type:
-                # Cancel previous vote (UC-06 Alternative Flow)
+            elif int(existing["rating"]) == rating_val:
+                # Clicking the same star again cancels the rating
                 conn.execute("DELETE FROM votes WHERE vote_id = ?", (existing["vote_id"],))
-                delta = -val
-                new_user_vote = None
+                new_user_rating = None
             else:
-                # Switch vote direction
                 conn.execute(
-                    "UPDATE votes SET vote_type = ?, created_at = ? WHERE vote_id = ?",
-                    (vote_type, _now_str(), existing["vote_id"]),
+                    "UPDATE votes SET vote_type = ?, rating = ?, created_at = ? WHERE vote_id = ?",
+                    (vote_type, rating_val, _now_str(), existing["vote_id"]),
                 )
-                delta = 2 * val
 
-            new_score = ans["score"] + delta
-            conn.execute("UPDATE answers SET score = ? WHERE answer_id = ?", (new_score, answer_id))
+            agg = conn.execute(
+                """
+                SELECT COALESCE(AVG(COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
+                       COUNT(*) AS rating_count,
+                       COALESCE(SUM(COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS total_stars
+                FROM votes
+                WHERE answer_id = ?
+                """,
+                (answer_id,),
+            ).fetchone()
+
+            avg_rating = round(float(agg["avg_rating"] or 0), 1)
+            rating_count = int(agg["rating_count"] or 0)
+            total_stars = int(agg["total_stars"] or 0)
+
+            conn.execute("UPDATE answers SET score = ? WHERE answer_id = ?", (total_stars, answer_id))
             conn.commit()
-            return {"answer_id": answer_id, "score": new_score, "user_vote": new_user_vote}
+            return {
+                "answer_id": answer_id,
+                "avg_rating": avg_rating,
+                "rating_count": rating_count,
+                "user_rating": new_user_rating,
+                "score": total_stars,
+            }
         finally:
             conn.close()
 

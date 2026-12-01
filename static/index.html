@@ -91,34 +91,47 @@
       <section id="forum-view" class="forum-layout">
         <!-- Left Sidebar -->
         <aside class="sidebar-left">
-          <div class="card sidebar-card">
-            <div class="sidebar-section-title">Filter Status</div>
-            <nav class="filter-nav" id="status-nav">
-              <button class="nav-pill active" data-status="All">
-                <span>Semua Pertanyaan</span>
-                <span class="pill-count" id="count-all">0</span>
-              </button>
-              <button class="nav-pill" data-status="Open">
-                <span class="dot dot-open"></span>
-                <span>Open (Belum Dijawab)</span>
-                <span class="pill-count" id="count-open">0</span>
-              </button>
-              <button class="nav-pill" data-status="Answered">
-                <span class="dot dot-answered"></span>
-                <span>Answered (Dijawab)</span>
-                <span class="pill-count" id="count-answered">0</span>
-              </button>
-              <button class="nav-pill" data-status="Resolved">
-                <span class="dot dot-resolved"></span>
-                <span>Resolved (Selesai)</span>
-                <span class="pill-count" id="count-resolved">0</span>
-              </button>
-            </nav>
-          </div>
+          <button type="button" id="mobile-filter-toggle" class="btn btn-outline btn-sm mobile-filter-toggle" aria-expanded="false">
+            <span id="mobile-filter-label">Filter Status &amp; Mata Kuliah</span>
+            <span id="mobile-filter-chevron">▾</span>
+          </button>
 
-          <div class="card sidebar-card">
-            <div class="sidebar-section-title">Kategori Mata Kuliah</div>
-            <div class="category-list" id="category-list"></div>
+          <div id="sidebar-filters-body" class="sidebar-filters-body">
+            <div class="card sidebar-card collapsible-card">
+              <button type="button" class="collapsible-header" data-collapse-target="status-nav" aria-expanded="true">
+                <span class="sidebar-section-title" style="margin-bottom:0;">Filter Status</span>
+                <span class="collapse-arrow">▾</span>
+              </button>
+              <nav class="filter-nav collapsible-content" id="status-nav">
+                <button class="nav-pill active" data-status="All">
+                  <span>Semua Pertanyaan</span>
+                  <span class="pill-count" id="count-all">0</span>
+                </button>
+                <button class="nav-pill" data-status="Open">
+                  <span class="dot dot-open"></span>
+                  <span>Open (Belum Dijawab)</span>
+                  <span class="pill-count" id="count-open">0</span>
+                </button>
+                <button class="nav-pill" data-status="Answered">
+                  <span class="dot dot-answered"></span>
+                  <span>Answered (Dijawab)</span>
+                  <span class="pill-count" id="count-answered">0</span>
+                </button>
+                <button class="nav-pill" data-status="Resolved">
+                  <span class="dot dot-resolved"></span>
+                  <span>Resolved (Selesai)</span>
+                  <span class="pill-count" id="count-resolved">0</span>
+                </button>
+              </nav>
+            </div>
+
+            <div class="card sidebar-card collapsible-card">
+              <button type="button" class="collapsible-header" data-collapse-target="category-list" aria-expanded="true">
+                <span class="sidebar-section-title" style="margin-bottom:0;">Kategori Mata Kuliah</span>
+                <span class="collapse-arrow">▾</span>
+              </button>
+              <div class="category-list collapsible-content" id="category-list"></div>
+            </div>
           </div>
         </aside>
 
@@ -172,26 +185,10 @@
             <div class="sidebar-section-title">Panduan Tanya Jawab</div>
             <ul class="guide-list">
               <li>Gunakan fitur <strong>pencarian</strong> (min. 3 karakter) sebelum membuat pertanyaan baru.</li>
-              <li>Tulis judul spesifik, detail kendala, dan pilih kategori mata kuliah yang sesuai.</li>
-              <li>Berikan <strong>Upvote</strong> pada jawaban yang akurat dan membantu.</li>
+              <li>Tulis judul spesifik, detail kendala, dan ketik nama mata kuliah terkait.</li>
+              <li>Berikan <strong>Rating Bintang</strong> pada jawaban yang akurat dan membantu.</li>
               <li>Tandai <strong>Resolved</strong> jika pertanyaan sudah terselesaikan.</li>
             </ul>
-          </div>
-
-          <div class="card sidebar-card demo-box">
-            <div class="sidebar-section-title">Akses Cepat Akun Demo</div>
-            <p class="muted-xs">Pilih salah satu akun untuk mencoba peran pengguna secara instan:</p>
-            <div class="demo-buttons">
-              <button type="button" class="btn btn-outline btn-xs demo-login-btn" data-user="ulil.ahmad" data-pass="mahasiswa123">
-                Mahasiswa (ulil.ahmad)
-              </button>
-              <button type="button" class="btn btn-outline btn-xs demo-login-btn" data-user="nafisyatul.az" data-pass="tutor123">
-                Peer Tutor (nafisyatul.az)
-              </button>
-              <button type="button" class="btn btn-outline btn-xs demo-login-btn" data-user="admin.saintek" data-pass="admin123">
-                Admin (admin.saintek)
-              </button>
-            </div>
           </div>
         </aside>
       </section>
