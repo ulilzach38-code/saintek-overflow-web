@@ -71,14 +71,15 @@ class SaintekOverflowTests(unittest.TestCase):
         q = self.questions.create(
             mhs,
             {
-                "title": "Bagaimana implementasi Binary Search Tree seimbang di Python?",
-                "description": "Saya ingin tahu perbedaan AVL Tree dan Red-Black Tree dari segi rotasi saat insert.",
-                "tags": "bst,avl,struktur data",
-                "category_id": 2,
+                "title": "Bagaimana menentukan energi tingkat dasar pada sumur potensial tak hingga?",
+                "description": "Saya ingin memahami penurunan fungsi gelombang dan syarat batas pada Fisika Kuantum dasar.",
+                "tags": "fisika,kuantum,gelombang",
+                "category_name": "Fisika Kuantum",
                 "image_url": sample_png,
             },
         )
         self.assertEqual(q["status"], "Open")
+        self.assertEqual(q["category_name"], "Fisika Kuantum")
         self.assertEqual(q["image_url"], sample_png)
         qid = q["question_id"]
 
@@ -91,7 +92,7 @@ class SaintekOverflowTests(unittest.TestCase):
             qid,
             tutor,
             {
-                "answer_text": "AVL Tree menjaga keseimbangan lebih ketat dengan selisih tinggi maksimal 1 sehingga pencarian lebih cepat.",
+                "answer_text": "Syarat batas psi(0)=0 dan psi(L)=0 menghasilkan bilangan kuantum n=1,2,3 sehingga energi terkuantisasi.",
                 "image_url": sample_png,
             },
         )
@@ -103,20 +104,26 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(detail["image_url"], sample_png)
         self.assertEqual(detail["answers"][0]["image_url"], sample_png)
 
-        # FR-06: Upvote, cancel upvote, switch to downvote
-        v1 = self.questions.vote(aid, mhs, {"vote_type": "upvote"})
-        self.assertEqual(v1["score"], 1)
-        self.assertEqual(v1["user_vote"], "upvote")
+        # FR-06: Star rating (1-5 stars), toggle cancel, and update rating
+        with self.assertRaises(ValidationError):
+            self.questions.vote(aid, mhs, {"rating": 6})
 
-        # Cancel same vote -> returns to 0
-        v2 = self.questions.vote(aid, mhs, {"vote_type": "upvote"})
-        self.assertEqual(v2["score"], 0)
-        self.assertIsNone(v2["user_vote"])
+        v1 = self.questions.vote(aid, mhs, {"rating": 5})
+        self.assertEqual(v1["avg_rating"], 5.0)
+        self.assertEqual(v1["rating_count"], 1)
+        self.assertEqual(v1["user_rating"], 5)
 
-        # Downvote -> -1
-        v3 = self.questions.vote(aid, mhs, {"vote_type": "downvote"})
-        self.assertEqual(v3["score"], -1)
-        self.assertEqual(v3["user_vote"], "downvote")
+        # Click same star again -> cancels rating
+        v2 = self.questions.vote(aid, mhs, {"rating": 5})
+        self.assertEqual(v2["avg_rating"], 0.0)
+        self.assertEqual(v2["rating_count"], 0)
+        self.assertIsNone(v2["user_rating"])
+
+        # Give 4 stars
+        v3 = self.questions.vote(aid, mhs, {"rating": 4})
+        self.assertEqual(v3["avg_rating"], 4.0)
+        self.assertEqual(v3["rating_count"], 1)
+        self.assertEqual(v3["user_rating"], 4)
 
         # Mark Resolved
         resolved = self.questions.resolve(qid, mhs, {"answer_id": aid})

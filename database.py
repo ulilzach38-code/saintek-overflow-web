@@ -7,9 +7,12 @@ plus supporting tables (REPORT, SESSION, NOTIFICATION).
 
 import hashlib
 import os
+import queue
 import re
 import secrets
 import sqlite3
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -110,9 +113,11 @@ class UnifiedCursor:
 class UnifiedConnection:
     """Provides a consistent execute/commit/close interface for SQLite and Supabase PostgreSQL."""
 
-    def __init__(self, raw_conn: Any, is_postgres: bool):
+    def __init__(self, raw_conn: Any, is_postgres: bool, pool_dsn: str | None = None):
         self._conn = raw_conn
         self.is_postgres = is_postgres
+        self._pool_dsn = pool_dsn
+        self._closed = False
 
     def execute(self, sql: str, params: tuple | list = ()) -> UnifiedCursor:
         if self.is_postgres:
@@ -162,7 +167,79 @@ class UnifiedConnection:
         self._conn.rollback()
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self.is_postgres and self._pool_dsn:
+            _release_pg_conn(self._pool_dsn, self._conn)
+            return
         self._conn.close()
+
+
+_PG_POOLS_LOCK = threading.Lock()
+_PG_POOLS: dict[str, queue.LifoQueue] = {}
+
+
+def _get_pg_pool(dsn: str) -> queue.LifoQueue:
+    with _PG_POOLS_LOCK:
+        pool = _PG_POOLS.get(dsn)
+        if pool is None:
+            pool = queue.LifoQueue(maxsize=6)
+            _PG_POOLS[dsn] = pool
+        return pool
+
+
+def _open_raw_pg_conn(dsn: str) -> Any:
+    if _psycopg is not None:
+        return _psycopg.connect(dsn, row_factory=_psycopg_dict_row, connect_timeout=10)
+    if _psycopg2 is not None:
+        return _psycopg2.connect(dsn, connect_timeout=10)
+    raise RuntimeError(
+        "DATABASE_URL terdeteksi untuk Supabase, tetapi driver PostgreSQL belum terpasang. "
+        "Jalankan: pip install \"psycopg[binary]\""
+    )
+
+
+def _is_raw_pg_alive(raw: Any, last_used: float) -> bool:
+    try:
+        if getattr(raw, "closed", False):
+            return False
+        if time.monotonic() - last_used > 25:
+            raw.execute("SELECT 1")
+            raw.rollback()
+        return True
+    except Exception:
+        return False
+
+
+def _acquire_pg_conn(dsn: str) -> Any:
+    pool = _get_pg_pool(dsn)
+    while True:
+        try:
+            raw, last_used = pool.get_nowait()
+        except queue.Empty:
+            break
+        if _is_raw_pg_alive(raw, last_used):
+            return raw
+        try:
+            raw.close()
+        except Exception:
+            pass
+    return _open_raw_pg_conn(dsn)
+
+
+def _release_pg_conn(dsn: str, raw: Any) -> None:
+    try:
+        if getattr(raw, "closed", False):
+            return
+        raw.rollback()
+        pool = _get_pg_pool(dsn)
+        pool.put_nowait((raw, time.monotonic()))
+    except Exception:
+        try:
+            raw.close()
+        except Exception:
+            pass
 
 
 def is_postgres_configured(db_path: str | None = None) -> bool:
@@ -179,16 +256,8 @@ def get_connection(db_path: str = DB_PATH) -> UnifiedConnection:
             sep = "&" if "?" in dsn else "?"
             dsn = f"{dsn}{sep}sslmode=require"
 
-        if _psycopg is not None:
-            raw = _psycopg.connect(dsn, row_factory=_psycopg_dict_row)
-            return UnifiedConnection(raw, is_postgres=True)
-        if _psycopg2 is not None:
-            raw = _psycopg2.connect(dsn)
-            return UnifiedConnection(raw, is_postgres=True)
-        raise RuntimeError(
-            "DATABASE_URL terdeteksi untuk Supabase, tetapi driver PostgreSQL belum terpasang. "
-            "Jalankan: pip install \"psycopg[binary]\""
-        )
+        raw = _acquire_pg_conn(dsn)
+        return UnifiedConnection(raw, is_postgres=True, pool_dsn=dsn)
 
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -270,6 +339,7 @@ CREATE TABLE IF NOT EXISTS votes (
     user_id INTEGER NOT NULL,
     answer_id INTEGER NOT NULL,
     vote_type TEXT NOT NULL CHECK(vote_type IN ('upvote', 'downvote')),
+    rating INTEGER NOT NULL DEFAULT 5 CHECK(rating BETWEEN 1 AND 5),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     UNIQUE(user_id, answer_id),
     FOREIGN KEY (user_id) REFERENCES users(user_id),
@@ -376,6 +446,7 @@ CREATE TABLE IF NOT EXISTS votes (
     user_id INTEGER NOT NULL REFERENCES users(user_id),
     answer_id INTEGER NOT NULL REFERENCES answers(answer_id) ON DELETE CASCADE,
     vote_type TEXT NOT NULL CHECK(vote_type IN ('upvote', 'downvote')),
+    rating SMALLINT NOT NULL DEFAULT 5 CHECK(rating BETWEEN 1 AND 5),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, answer_id)
 );
@@ -427,6 +498,19 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
             cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()]
             if "image_url" not in cols:
                 conn.execute(f"ALTER TABLE {table_name} ADD COLUMN image_url TEXT")
+
+    if conn.is_postgres:
+        conn.execute("ALTER TABLE votes ADD COLUMN IF NOT EXISTS rating SMALLINT")
+        conn.execute(
+            "UPDATE votes SET rating = CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END WHERE rating IS NULL"
+        )
+    else:
+        v_cols = [r["name"] for r in conn.execute("PRAGMA table_info(votes)").fetchall()]
+        if "rating" not in v_cols:
+            conn.execute("ALTER TABLE votes ADD COLUMN rating INTEGER")
+            conn.execute(
+                "UPDATE votes SET rating = CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END WHERE rating IS NULL"
+            )
 
 
 def init_db(db_path: str = DB_PATH) -> None:

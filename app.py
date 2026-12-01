@@ -7,12 +7,13 @@ import json
 import mimetypes
 import os
 import re
+import traceback
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from controllers import AdminController, AuthController, QuestionController, SearchController
-from database import DB_PATH, init_db, is_postgres_configured
+from database import DBError, DB_PATH, init_db, is_postgres_configured
 from services import ServiceError, ValidationError
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -105,7 +106,11 @@ def create_handler(db_path: str = DB_PATH):
                 self._send_json(exc.status_code, {"error": exc.message})
             elif isinstance(exc, ServiceError):
                 self._send_json(exc.status_code, {"error": exc.message})
+            elif isinstance(exc, DBError):
+                traceback.print_exc()
+                self._send_json(503, {"error": "Koneksi database sedang sibuk/terputus. Silakan coba lagi."})
             else:
+                traceback.print_exc()
                 self._send_json(500, {"error": "Terjadi kesalahan internal pada server."})
 
         def do_GET(self) -> None:
@@ -117,6 +122,24 @@ def create_handler(db_path: str = DB_PATH):
                 if path == "/api/health":
                     db_mode = "supabase-postgres" if is_postgres_configured(db_path) else "sqlite-local"
                     self._send_json(200, {"status": "ok", "app": "Saintek Overflow", "database": db_mode})
+                    return
+
+                if path == "/api/bootstrap":
+                    user = auth_ctrl.current_user(self._extract_token())
+                    notifications = auth_ctrl.notifications(user) if user else []
+                    categories = question_ctrl.categories()
+                    stats = question_ctrl.stats()
+                    questions = search_ctrl.request_search(query)
+                    self._send_json(
+                        200,
+                        {
+                            "user": user,
+                            "notifications": notifications,
+                            "categories": categories,
+                            "stats": stats,
+                            "questions": questions,
+                        },
+                    )
                     return
 
                 if path == "/api/auth/me":

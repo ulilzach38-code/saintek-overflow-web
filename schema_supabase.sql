@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS votes (
     user_id INTEGER NOT NULL REFERENCES users(user_id),
     answer_id INTEGER NOT NULL REFERENCES answers(answer_id) ON DELETE CASCADE,
     vote_type TEXT NOT NULL CHECK (vote_type IN ('upvote', 'downvote')),
+    rating SMALLINT NOT NULL DEFAULT 5 CHECK (rating BETWEEN 1 AND 5),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, answer_id)
 );
