@@ -3,21 +3,46 @@ HTTP Server entry point for Saintek Overflow.
 Uses Python standard library ThreadingHTTPServer + sqlite3 (zero external dependencies).
 """
 
+import gzip
 import json
 import mimetypes
 import os
 import re
+import threading
 import traceback
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from controllers import AdminController, AuthController, QuestionController, SearchController
-from database import DBError, DB_PATH, init_db, is_postgres_configured
+from database import DBError, DB_PATH, get_connection, init_db, is_postgres_configured
 from services import ServiceError, ValidationError
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 COOKIE_NAME = "saintek_session"
+
+_STATIC_CACHE_LOCK = threading.Lock()
+_STATIC_CACHE: dict[str, tuple[int, int, str, bytes, bytes, str]] = {}
+
+
+def _get_static_asset(full_path: str, mime_type: str) -> tuple[bytes, bytes, str]:
+    st = os.stat(full_path)
+    mtime_ns = int(st.st_mtime_ns)
+    size = int(st.st_size)
+    etag = f'"{mtime_ns}-{size}"'
+
+    with _STATIC_CACHE_LOCK:
+        cached = _STATIC_CACHE.get(full_path)
+        if cached and cached[0] == mtime_ns and cached[1] == size and cached[2] == mime_type:
+            return cached[3], cached[4], cached[5]
+
+    with open(full_path, "rb") as f:
+        raw = f.read()
+    gz = gzip.compress(raw, compresslevel=5) if len(raw) >= 1024 else raw
+
+    with _STATIC_CACHE_LOCK:
+        _STATIC_CACHE[full_path] = (mtime_ns, size, mime_type, raw, gz, etag)
+    return raw, gz, etag
 
 
 def create_handler(db_path: str = DB_PATH):
@@ -29,21 +54,40 @@ def create_handler(db_path: str = DB_PATH):
     class SaintekRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def address_string(self) -> str:
+            # Skip slow reverse DNS lookups on localhost
+            return self.client_address[0]
+
         def log_message(self, format: str, *args) -> None:
             # Concise server logging
             print(f"[{self.log_date_time_string()}] {format % args}")
 
+        def _accepts_gzip(self) -> bool:
+            return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+        def _write_body(self, data: bytes) -> None:
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
         def _send_json(self, status_code: int, payload: object, extra_headers: dict[str, str] | None = None) -> None:
-            body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            use_gzip = len(raw) >= 1024 and self._accepts_gzip()
+            body = gzip.compress(raw, compresslevel=5) if use_gzip else raw
+
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            self._write_body(body)
 
         def _read_json_body(self) -> dict:
             length = int(self.headers.get("Content-Length", "0") or 0)
@@ -93,13 +137,27 @@ def create_handler(db_path: str = DB_PATH):
             elif not mime_type:
                 mime_type = "application/octet-stream"
 
-            with open(full_path, "rb") as f:
-                data = f.read()
+            raw, gz, etag = _get_static_asset(full_path, mime_type)
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            use_gzip = len(raw) >= 1024 and self._accepts_gzip()
+            data = gz if use_gzip else raw
             self.send_response(200)
             self.send_header("Content-Type", mime_type)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.end_headers()
-            self.wfile.write(data)
+            self._write_body(data)
 
         def _handle_error(self, exc: Exception) -> None:
             if isinstance(exc, ValidationError):
@@ -125,11 +183,15 @@ def create_handler(db_path: str = DB_PATH):
                     return
 
                 if path == "/api/bootstrap":
-                    user = auth_ctrl.current_user(self._extract_token())
-                    notifications = auth_ctrl.notifications(user) if user else []
-                    categories = question_ctrl.categories()
-                    stats = question_ctrl.stats()
-                    questions = search_ctrl.request_search(query)
+                    conn = get_connection(db_path)
+                    try:
+                        user = auth_ctrl.current_user(self._extract_token(), conn=conn)
+                        notifications = auth_ctrl.notifications(user, conn=conn) if user else []
+                        categories = question_ctrl.categories(conn=conn)
+                        stats = question_ctrl.stats(conn=conn)
+                        questions = search_ctrl.request_search(query, conn=conn)
+                    finally:
+                        conn.close()
                     self._send_json(
                         200,
                         {
@@ -307,10 +369,15 @@ def create_handler(db_path: str = DB_PATH):
     return SaintekRequestHandler
 
 
+class SaintekHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+
 def create_server(host: str = "127.0.0.1", port: int = 8000, db_path: str = DB_PATH) -> ThreadingHTTPServer:
     init_db(db_path)
     handler = create_handler(db_path)
-    return ThreadingHTTPServer((host, port), handler)
+    return SaintekHTTPServer((host, port), handler)
 
 
 if __name__ == "__main__":

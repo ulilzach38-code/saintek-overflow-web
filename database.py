@@ -113,20 +113,42 @@ class UnifiedCursor:
 class UnifiedConnection:
     """Provides a consistent execute/commit/close interface for SQLite and Supabase PostgreSQL."""
 
-    def __init__(self, raw_conn: Any, is_postgres: bool, pool_dsn: str | None = None):
+    def __init__(self, raw_conn: Any, is_postgres: bool, pool_dsn: str | None = None, transactional: bool = False):
         self._conn = raw_conn
         self.is_postgres = is_postgres
         self._pool_dsn = pool_dsn
+        self._transactional = transactional
+        self._dirty = False
         self._closed = False
+
+    def _reconnect_pg(self) -> None:
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+        self._conn = _open_raw_pg_conn(self._pool_dsn)
+        _set_pg_autocommit(self._conn, not self._transactional)
+
+    def _run_pg_cursor(self, pg_sql: str, params: tuple | list) -> Any:
+        if _psycopg is not None:
+            return self._conn.execute(pg_sql, params)
+        cur = self._conn.cursor(cursor_factory=_psycopg2_extras.RealDictCursor)
+        cur.execute(pg_sql, params)
+        return cur
 
     def execute(self, sql: str, params: tuple | list = ()) -> UnifiedCursor:
         if self.is_postgres:
             pg_sql = translate_qmarks_to_percent_s(sql)
-            if _psycopg is not None:
-                cur = self._conn.execute(pg_sql, params)
-            else:
-                cur = self._conn.cursor(cursor_factory=_psycopg2_extras.RealDictCursor)
-                cur.execute(pg_sql, params)
+            try:
+                cur = self._run_pg_cursor(pg_sql, params)
+            except DBError:
+                if self._pool_dsn and not self._dirty:
+                    self._reconnect_pg()
+                    cur = self._run_pg_cursor(pg_sql, params)
+                else:
+                    raise
+            if self._transactional:
+                self._dirty = True
             return UnifiedCursor(cur, is_postgres=True)
 
         cur = self._conn.execute(sql, params)
@@ -135,12 +157,10 @@ class UnifiedConnection:
     def executemany(self, sql: str, seq_of_params: list[tuple] | list[list]) -> None:
         if self.is_postgres:
             pg_sql = translate_qmarks_to_percent_s(sql)
-            if _psycopg is not None:
-                with self._conn.cursor() as cur:
-                    cur.executemany(pg_sql, seq_of_params)
-            else:
-                with self._conn.cursor() as cur:
-                    cur.executemany(pg_sql, seq_of_params)
+            with self._conn.cursor() as cur:
+                cur.executemany(pg_sql, seq_of_params)
+            if self._transactional:
+                self._dirty = True
             return
         self._conn.executemany(sql, seq_of_params)
 
@@ -161,23 +181,71 @@ class UnifiedConnection:
         return int(cur.lastrowid)
 
     def commit(self) -> None:
+        if self.is_postgres and not self._transactional:
+            return
         self._conn.commit()
+        self._dirty = False
 
     def rollback(self) -> None:
+        if self.is_postgres and not self._transactional:
+            return
         self._conn.rollback()
+        self._dirty = False
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
         if self.is_postgres and self._pool_dsn:
-            _release_pg_conn(self._pool_dsn, self._conn)
+            _release_pg_conn(self._pool_dsn, self._conn, had_tx=self._dirty)
             return
         self._conn.close()
 
 
 _PG_POOLS_LOCK = threading.Lock()
 _PG_POOLS: dict[str, queue.LifoQueue] = {}
+
+_READ_CACHE_LOCK = threading.Lock()
+_READ_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+
+
+def cache_get(db_path: str, key: str) -> Any:
+    """Return cached value for PostgreSQL reads, or None if missing/expired."""
+    if not is_postgres_configured(db_path):
+        return None
+    now = time.monotonic()
+    with _READ_CACHE_LOCK:
+        entry = _READ_CACHE.get((db_path, key))
+        if entry is None:
+            return None
+        expires_at, val = entry
+        if now >= expires_at:
+            _READ_CACHE.pop((db_path, key), None)
+            return None
+        return val
+
+
+def cache_set(db_path: str, key: str, value: Any, ttl: float = 20.0) -> None:
+    if not is_postgres_configured(db_path):
+        return
+    with _READ_CACHE_LOCK:
+        _READ_CACHE[(db_path, key)] = (time.monotonic() + ttl, value)
+
+
+def cache_invalidate(db_path: str, prefixes: tuple[str, ...] | None = None) -> None:
+    """Clear cached entries (all or matching prefixes) immediately after mutations."""
+    with _READ_CACHE_LOCK:
+        if not prefixes:
+            for k in [k for k in _READ_CACHE if k[0] == db_path]:
+                _READ_CACHE.pop(k, None)
+            return
+        for k in [k for k in _READ_CACHE if k[0] == db_path and k[1].startswith(prefixes)]:
+            _READ_CACHE.pop(k, None)
+
+
+def _set_pg_autocommit(raw: Any, enabled: bool) -> None:
+    if getattr(raw, "autocommit", None) != enabled:
+        raw.autocommit = enabled
 
 
 def _get_pg_pool(dsn: str) -> queue.LifoQueue:
@@ -191,9 +259,11 @@ def _get_pg_pool(dsn: str) -> queue.LifoQueue:
 
 def _open_raw_pg_conn(dsn: str) -> Any:
     if _psycopg is not None:
-        return _psycopg.connect(dsn, row_factory=_psycopg_dict_row, connect_timeout=10)
+        return _psycopg.connect(dsn, row_factory=_psycopg_dict_row, autocommit=True, connect_timeout=10)
     if _psycopg2 is not None:
-        return _psycopg2.connect(dsn, connect_timeout=10)
+        conn = _psycopg2.connect(dsn, connect_timeout=10)
+        conn.autocommit = True
+        return conn
     raise RuntimeError(
         "DATABASE_URL terdeteksi untuk Supabase, tetapi driver PostgreSQL belum terpasang. "
         "Jalankan: pip install \"psycopg[binary]\""
@@ -204,15 +274,15 @@ def _is_raw_pg_alive(raw: Any, last_used: float) -> bool:
     try:
         if getattr(raw, "closed", False):
             return False
-        if time.monotonic() - last_used > 25:
+        if time.monotonic() - last_used > 45:
+            _set_pg_autocommit(raw, True)
             raw.execute("SELECT 1")
-            raw.rollback()
         return True
     except Exception:
         return False
 
 
-def _acquire_pg_conn(dsn: str) -> Any:
+def _acquire_pg_conn(dsn: str, transactional: bool = False) -> Any:
     pool = _get_pg_pool(dsn)
     while True:
         try:
@@ -220,19 +290,24 @@ def _acquire_pg_conn(dsn: str) -> Any:
         except queue.Empty:
             break
         if _is_raw_pg_alive(raw, last_used):
+            _set_pg_autocommit(raw, not transactional)
             return raw
         try:
             raw.close()
         except Exception:
             pass
-    return _open_raw_pg_conn(dsn)
+    raw = _open_raw_pg_conn(dsn)
+    _set_pg_autocommit(raw, not transactional)
+    return raw
 
 
-def _release_pg_conn(dsn: str, raw: Any) -> None:
+def _release_pg_conn(dsn: str, raw: Any, had_tx: bool = False) -> None:
     try:
         if getattr(raw, "closed", False):
             return
-        raw.rollback()
+        if had_tx:
+            raw.rollback()
+        _set_pg_autocommit(raw, True)
         pool = _get_pg_pool(dsn)
         pool.put_nowait((raw, time.monotonic()))
     except Exception:
@@ -249,20 +324,20 @@ def is_postgres_configured(db_path: str | None = None) -> bool:
     return bool(os.environ.get("DATABASE_URL", "").strip())
 
 
-def get_connection(db_path: str = DB_PATH) -> UnifiedConnection:
+def get_connection(db_path: str = DB_PATH, transactional: bool = False) -> UnifiedConnection:
     if is_postgres_configured(db_path):
         dsn = os.environ["DATABASE_URL"].strip()
         if "sslmode=" not in dsn and "localhost" not in dsn and "127.0.0.1" not in dsn:
             sep = "&" if "?" in dsn else "?"
             dsn = f"{dsn}{sep}sslmode=require"
 
-        raw = _acquire_pg_conn(dsn)
-        return UnifiedConnection(raw, is_postgres=True, pool_dsn=dsn)
+        raw = _acquire_pg_conn(dsn, transactional=transactional)
+        return UnifiedConnection(raw, is_postgres=True, pool_dsn=dsn, transactional=transactional)
 
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    return UnifiedConnection(conn, is_postgres=False)
+    return UnifiedConnection(conn, is_postgres=False, transactional=transactional)
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -513,9 +588,40 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
             )
 
 
+def _is_pg_schema_ready(conn: UnifiedConnection) -> bool:
+    try:
+        row = conn.execute(
+            """
+            SELECT
+                to_regclass('public.users') IS NOT NULL AS has_users,
+                to_regclass('public.notifications') IS NOT NULL AS has_notif,
+                EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'votes' AND column_name = 'rating'
+                ) AS has_rating,
+                EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'questions' AND column_name = 'image_url'
+                ) AS has_q_img,
+                EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'answers' AND column_name = 'image_url'
+                ) AS has_a_img
+            """
+        ).fetchone()
+        if not row or not (row["has_users"] and row["has_notif"] and row["has_rating"] and row["has_q_img"] and row["has_a_img"]):
+            return False
+        has_seed = conn.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+        return has_seed is not None
+    except Exception:
+        return False
+
+
 def init_db(db_path: str = DB_PATH) -> None:
     conn = get_connection(db_path)
     try:
+        if conn.is_postgres and _is_pg_schema_ready(conn):
+            return
         conn.executescript(POSTGRES_SCHEMA if conn.is_postgres else SQLITE_SCHEMA)
         _ensure_schema_migrations(conn)
         conn.commit()

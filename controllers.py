@@ -6,7 +6,7 @@ by validating HTTP inputs and delegating to services.
 
 from typing import Any
 
-from database import DB_PATH
+from database import DB_PATH, UnifiedConnection
 from services import (
     AdminService,
     AuthService,
@@ -23,7 +23,11 @@ class SearchController:
     def __init__(self, db_path: str = DB_PATH):
         self.pencarian_service = PencarianService(db_path)
 
-    def request_search(self, query_params: dict[str, list[str]]) -> dict[str, Any]:
+    def request_search(
+        self,
+        query_params: dict[str, list[str]],
+        conn: UnifiedConnection | None = None,
+    ) -> dict[str, Any]:
         keyword = (query_params.get("keyword") or [""])[0]
         status = (query_params.get("status") or ["All"])[0]
         raw_cat = (query_params.get("category_id") or [""])[0]
@@ -41,6 +45,7 @@ class SearchController:
             status=status,
             category_id=category_id,
             is_search_action=is_search_action,
+            conn=conn,
         )
 
 
@@ -54,15 +59,15 @@ class AuthController:
     def register(self, body: dict[str, Any]) -> dict[str, Any]:
         return self.auth_service.register(body)
 
-    def current_user(self, token: str | None) -> dict[str, Any] | None:
-        return self.auth_service.get_user_by_token(token)
+    def current_user(self, token: str | None, conn: UnifiedConnection | None = None) -> dict[str, Any] | None:
+        return self.auth_service.get_user_by_token(token, conn=conn)
 
     def logout(self, token: str | None) -> dict[str, str]:
         self.auth_service.logout(token)
         return {"message": "Berhasil logout."}
 
-    def notifications(self, user: dict[str, Any]) -> list[dict[str, Any]]:
-        return self.auth_service.get_notifications(user["user_id"])
+    def notifications(self, user: dict[str, Any], conn: UnifiedConnection | None = None) -> list[dict[str, Any]]:
+        return self.auth_service.get_notifications(user["user_id"], conn=conn)
 
     def mark_notifications_read(self, user: dict[str, Any]) -> dict[str, str]:
         self.auth_service.mark_notifications_read(user["user_id"])
@@ -74,11 +79,11 @@ class QuestionController:
         self.question_service = QuestionService(db_path)
         self.vote_service = VoteService(db_path)
 
-    def categories(self) -> list[dict[str, Any]]:
-        return self.question_service.list_categories()
+    def categories(self, conn: UnifiedConnection | None = None) -> list[dict[str, Any]]:
+        return self.question_service.list_categories(conn=conn)
 
-    def stats(self) -> dict[str, int]:
-        return self.question_service.get_stats()
+    def stats(self, conn: UnifiedConnection | None = None) -> dict[str, int]:
+        return self.question_service.get_stats(conn=conn)
 
     def create(self, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.question_service.create_question(user, body)
