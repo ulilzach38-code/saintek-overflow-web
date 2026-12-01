@@ -1,0 +1,231 @@
+"""
+Automated integration tests for Saintek Overflow (FR-01 through FR-10).
+Tests Database, Services, and Controllers end-to-end against a temporary SQLite database.
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from controllers import AdminController, AuthController, QuestionController, SearchController
+from database import init_db, load_dotenv, translate_qmarks_to_percent_s
+from services import ValidationError
+
+
+class SaintekOverflowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "test_saintek.db")
+        init_db(self.db_path)
+        self.auth = AuthController(self.db_path)
+        self.search = SearchController(self.db_path)
+        self.questions = QuestionController(self.db_path)
+        self.admin = AdminController(self.db_path)
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_fr01_login_and_suspended_rejection(self):
+        # Wrong password -> ValidationError(401)
+        with self.assertRaises(ValidationError) as ctx:
+            self.auth.login({"identifier": "ulil.ahmad", "password": "wrong"})
+        self.assertEqual(ctx.exception.status_code, 401)
+        self.assertIn("salah", ctx.exception.message.lower())
+
+        # Suspended account -> ValidationError(403)
+        with self.assertRaises(ValidationError) as ctx2:
+            self.auth.login({"identifier": "budi.nonaktif", "password": "mahasiswa123"})
+        self.assertEqual(ctx2.exception.status_code, 403)
+        self.assertIn("suspended", ctx2.exception.message.lower())
+
+        # Valid login via email
+        res = self.auth.login({"identifier": "ulil@saintek.uinjkt.ac.id", "password": "mahasiswa123"})
+        self.assertEqual(res["user"]["role"], "mahasiswa")
+        self.assertIsNotNone(self.auth.current_user(res["token"]))
+
+    def test_fr02_fr03_fr06_fr07_question_answer_vote_lifecycle(self):
+        mhs = self.auth.login({"identifier": "ulil.ahmad", "password": "mahasiswa123"})["user"]
+        tutor = self.auth.login({"identifier": "nafisyatul.az", "password": "tutor123"})["user"]
+
+        # FR-07: Validation error on empty fields
+        with self.assertRaises(ValidationError) as ctx:
+            self.questions.create(mhs, {"title": "", "description": "", "category_id": 1})
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        # FR-02: Create question with optional image attachment
+        sample_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        with self.assertRaises(ValidationError):
+            self.questions.create(
+                mhs,
+                {
+                    "title": "Pertanyaan dengan gambar tidak valid",
+                    "description": "Format SVG tidak boleh diterima karena keamanan.",
+                    "category_id": 2,
+                    "image_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+                },
+            )
+
+        q = self.questions.create(
+            mhs,
+            {
+                "title": "Bagaimana implementasi Binary Search Tree seimbang di Python?",
+                "description": "Saya ingin tahu perbedaan AVL Tree dan Red-Black Tree dari segi rotasi saat insert.",
+                "tags": "bst,avl,struktur data",
+                "category_id": 2,
+                "image_url": sample_png,
+            },
+        )
+        self.assertEqual(q["status"], "Open")
+        self.assertEqual(q["image_url"], sample_png)
+        qid = q["question_id"]
+
+        # FR-07: Empty/short answer rejected
+        with self.assertRaises(ValidationError):
+            self.questions.answer(qid, tutor, {"answer_text": "ok"})
+
+        # FR-03: Submit answer with image attachment -> transitions Open -> Answered
+        ans = self.questions.answer(
+            qid,
+            tutor,
+            {
+                "answer_text": "AVL Tree menjaga keseimbangan lebih ketat dengan selisih tinggi maksimal 1 sehingga pencarian lebih cepat.",
+                "image_url": sample_png,
+            },
+        )
+        aid = ans["answer_id"]
+        self.assertEqual(ans["image_url"], sample_png)
+
+        detail = self.questions.detail(qid, mhs)
+        self.assertEqual(detail["status"], "Answered")
+        self.assertEqual(detail["image_url"], sample_png)
+        self.assertEqual(detail["answers"][0]["image_url"], sample_png)
+
+        # FR-06: Upvote, cancel upvote, switch to downvote
+        v1 = self.questions.vote(aid, mhs, {"vote_type": "upvote"})
+        self.assertEqual(v1["score"], 1)
+        self.assertEqual(v1["user_vote"], "upvote")
+
+        # Cancel same vote -> returns to 0
+        v2 = self.questions.vote(aid, mhs, {"vote_type": "upvote"})
+        self.assertEqual(v2["score"], 0)
+        self.assertIsNone(v2["user_vote"])
+
+        # Downvote -> -1
+        v3 = self.questions.vote(aid, mhs, {"vote_type": "downvote"})
+        self.assertEqual(v3["score"], -1)
+        self.assertEqual(v3["user_vote"], "downvote")
+
+        # Mark Resolved
+        resolved = self.questions.resolve(qid, mhs, {"answer_id": aid})
+        self.assertEqual(resolved["status"], "Resolved")
+
+    def test_fr04_fr05_fr08_search_and_filter(self):
+        # FR-08: Reject empty or < 3 chars search action
+        with self.assertRaises(ValidationError) as ctx:
+            self.search.request_search({"keyword": ["ab"], "search_action": ["1"]})
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertIn("minimal 3 karakter", ctx.exception.message)
+
+        # FR-04: Relevant full-text search
+        data = self.search.request_search({"keyword": ["integral parsial"], "search_action": ["1"]})
+        self.assertGreaterEqual(data["total"], 1)
+        self.assertIn("integral parsial", data["items"][0]["title"].lower())
+
+        # FR-08: Empty search result message
+        empty = self.search.request_search({"keyword": ["kuantumrelativitasxyz"], "search_action": ["1"]})
+        self.assertEqual(empty["total"], 0)
+        self.assertIn("tidak ditemukan", empty["empty_message"].lower())
+
+        # FR-05: Status Filter
+        open_res = self.search.request_search({"status": ["Open"]})
+        self.assertGreaterEqual(open_res["total"], 1)
+        for item in open_res["items"]:
+            self.assertEqual(item["status"], "Open")
+
+    def test_fr09_fr10_admin_users_and_moderation(self):
+        admin_user = self.auth.login({"identifier": "admin.saintek", "password": "admin123"})["user"]
+        mhs_user = self.auth.login({"identifier": "ulil.ahmad", "password": "mahasiswa123"})["user"]
+
+        # Non-admin rejected
+        with self.assertRaises(ValidationError) as ctx:
+            self.admin.list_users(mhs_user, {})
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        # FR-09: Create new user + duplicate validation
+        created = self.admin.create_user(
+            admin_user,
+            {
+                "full_name": "Rina Mahasiswa",
+                "username": "rina.ti",
+                "email": "rina.ti@saintek.uinjkt.ac.id",
+                "nim": "1251420999",
+                "prodi": "Teknik Informatika",
+                "role": "mahasiswa",
+                "password": "password123",
+            },
+        )
+        new_uid = created["user_id"]
+
+        with self.assertRaises(ValidationError) as dup_ctx:
+            self.admin.create_user(
+                admin_user,
+                {
+                    "full_name": "Rina 2",
+                    "username": "rina2.ti",
+                    "email": "rina.ti@saintek.uinjkt.ac.id",
+                    "nim": "1251420998",
+                    "role": "mahasiswa",
+                    "password": "password123",
+                },
+            )
+        self.assertEqual(dup_ctx.exception.status_code, 409)
+        self.assertIn("Email sudah terdaftar", dup_ctx.exception.message)
+
+        # Login as new user, then soft-delete by Admin -> session immediately invalidated
+        new_user_token = self.auth.login({"identifier": "rina.ti", "password": "password123"})["token"]
+        self.admin.delete_user(admin_user, new_uid)
+        self.assertIsNone(self.auth.current_user(new_user_token))
+
+        # FR-10: Moderation dashboard & edit/delete content
+        mod_dash = self.admin.moderation_dashboard(admin_user)
+        self.assertGreaterEqual(len(mod_dash["reports"]), 1)
+
+        spam_report = mod_dash["reports"][0]
+        self.admin.moderate_content(
+            admin_user,
+            {
+                "action": "delete",
+                "content_type": spam_report["content_type"],
+                "content_id": spam_report["question_id"],
+                "report_id": spam_report["report_id"],
+                "reason": "Spam / Promosi Komersial",
+            },
+        )
+
+        # Verify hidden question is no longer returned in public detail
+        with self.assertRaises(ValidationError) as q_ctx:
+            self.questions.detail(spam_report["question_id"], mhs_user)
+        self.assertEqual(q_ctx.exception.status_code, 404)
+
+    def test_supabase_sql_translator_and_dotenv(self):
+        sql = "SELECT * FROM questions WHERE status = ? AND title LIKE '?' AND user_id = ?"
+        translated = translate_qmarks_to_percent_s(sql)
+        self.assertEqual(
+            translated,
+            "SELECT * FROM questions WHERE status = %s AND title LIKE '?' AND user_id = %s",
+        )
+
+        env_file = os.path.join(self.tmp_dir.name, ".env.test")
+        with open(env_file, "w", encoding="utf-8") as f:
+            f.write("# comment\nSAINTEK_TEST_VAR=postgresql://user:pass@host:6543/postgres\n")
+        os.environ.pop("SAINTEK_TEST_VAR", None)
+        load_dotenv(env_file)
+        self.assertEqual(os.environ.get("SAINTEK_TEST_VAR"), "postgresql://user:pass@host:6543/postgres")
+        os.environ.pop("SAINTEK_TEST_VAR", None)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
