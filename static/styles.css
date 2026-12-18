@@ -396,36 +396,6 @@ body {
 .dot-answered { background: var(--sky); }
 .dot-resolved { background: var(--emerald); }
 
-.category-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.cat-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 0.83rem;
-  padding: 0.42rem 0.6rem;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-align: left;
-}
-.cat-btn:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-.cat-btn.active {
-  background: var(--sky-soft);
-  color: var(--accent);
-  font-weight: 700;
-}
-
 .muted-sm { font-size: 0.84rem; color: var(--text-muted); margin: 0.35rem 0; }
 .muted-xs { font-size: 0.76rem; color: var(--text-subtle); line-height: 1.45; }
 
@@ -604,16 +574,6 @@ body {
 .status-Answered { background: var(--sky-soft); color: var(--sky); }
 .status-Resolved { background: var(--emerald-soft); color: var(--emerald); }
 
-.cat-badge {
-  font-size: 0.74rem;
-  font-weight: 600;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  padding: 0.16rem 0.55rem;
-  border-radius: 6px;
-}
-
 .edited-badge {
   font-size: 0.72rem;
   font-weight: 600;
@@ -773,13 +733,17 @@ mark.hl {
   padding: 0.1rem 0.18rem;
   font-size: 1.28rem;
   line-height: 1;
-  color: var(--border);
+  color: #9ca3af;
   cursor: pointer;
   transition: transform 0.1s ease, color 0.12s ease;
 }
 
 .star-btn:hover {
   transform: scale(1.15);
+}
+
+.star-btn:disabled {
+  cursor: wait;
 }
 
 .star-btn.filled,
@@ -850,17 +814,81 @@ body.dark .rating-avg-badge {
   margin-top: 0.65rem;
 }
 
-/* User Pill & Notifications */
-.user-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  padding: 0.28rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.8rem;
+/* User Menu & Notifications */
+.user-menu {
+  position: relative;
 }
+
+.user-menu-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+}
+
+.user-menu-toggle:hover,
+.user-menu-toggle:focus-visible {
+  background: var(--surface-2);
+}
+
+.user-menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  width: 190px;
+  padding: 0.45rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  z-index: 60;
+}
+
+.user-menu-status {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.account-status-icon {
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.user-menu-logout {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.6rem;
+  cursor: pointer;
+}
+
+.user-menu-logout:hover {
+  background: var(--danger-soft);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.account-status-icon.status-acc-active { background: var(--emerald); }
+.account-status-icon.status-acc-nonaktif { background: var(--amber); }
+.account-status-icon.status-acc-suspended { background: var(--danger); }
+.account-status-icon.status-acc-deleted { background: var(--text-subtle); }
 
 .notif-wrapper {
   position: relative;

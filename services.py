@@ -541,20 +541,22 @@ class QuestionService:
         category_name = " ".join((payload.get("category_name") or "").split())
         image_url = _validate_image_data(payload.get("image_url"))
 
-        if not title or not description or (not category_id and not category_name):
-            raise ValidationError("Judul, deskripsi, dan kategori mata kuliah wajib diisi.", 400)
+        if not title or not description:
+            raise ValidationError("Judul dan deskripsi wajib diisi.", 400)
         if len(title) < 8:
             raise ValidationError("Judul pertanyaan minimal 8 karakter agar jelas.", 400)
         if len(description) < 15:
             raise ValidationError("Deskripsi pertanyaan minimal 15 karakter.", 400)
         if category_name and (len(category_name) < 2 or len(category_name) > 80):
-            raise ValidationError("Nama mata kuliah harus antara 2 hingga 80 karakter.", 400)
+            raise ValidationError("Nama kategori harus antara 2 hingga 80 karakter.", 400)
 
         clean_tags = ", ".join(dict.fromkeys(t.strip().lower() for t in tags.split(",") if t.strip()))
 
         conn = get_connection(self.db_path, transactional=True)
         q_id: int | None = None
         try:
+            if not category_id and not category_name:
+                category_name = "Umum"
             if category_name:
                 existing_cat = conn.execute(
                     "SELECT category_id FROM categories WHERE LOWER(category_name) = LOWER(?)",

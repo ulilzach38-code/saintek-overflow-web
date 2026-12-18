@@ -83,6 +83,15 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(q["image_url"], sample_png)
         qid = q["question_id"]
 
+        uncategorized = self.questions.create(
+            mhs,
+            {
+                "title": "Bagaimana memahami konsep integral lipat dua?",
+                "description": "Saya ingin memahami cara menentukan batas integral pada daerah yang tidak beraturan.",
+            },
+        )
+        self.assertEqual(uncategorized["category_name"], "Umum")
+
         # FR-07: Empty/short answer rejected
         with self.assertRaises(ValidationError):
             self.questions.answer(qid, tutor, {"answer_text": "ok"})

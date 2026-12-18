@@ -5,11 +5,9 @@
 
 const state = {
   user: null,
-  categories: [],
   stats: null,
   keyword: "",
   status: "All",
-  categoryId: null,
   questions: [],
   activeQuestion: null,
   view: "forum", // 'forum' | 'detail' | 'admin'
@@ -292,9 +290,7 @@ function closeMobileFiltersIfOpen() {
 function updateMobileFilterLabel() {
   const label = document.getElementById("mobile-filter-label");
   if (!label) return;
-  const cat = state.categoryId !== null ? state.categories.find((c) => c.category_id === state.categoryId) : null;
-  const catText = cat ? cat.category_name : "Semua Mata Kuliah";
-  label.textContent = `Filter: ${state.status} • ${catText}`;
+  label.textContent = `Filter: ${state.status}`;
 }
 
 // --- Initialization ---
@@ -306,14 +302,12 @@ async function init() {
     state.user = boot.user || null;
     renderAuthArea();
     if (state.user) renderNotificationsList(boot.notifications || []);
-    state.categories = boot.categories || [];
-    renderCategories();
     applyStats(boot.stats);
     state.questions = boot.questions?.items || [];
     renderQuestionList(boot.questions?.empty_message);
     updateMobileFilterLabel();
   } catch {
-    await Promise.all([loadCurrentUser(), loadCategories(), loadStats()]);
+    await Promise.all([loadCurrentUser(), loadStats()]);
     await loadQuestions(false);
   }
 }
@@ -336,6 +330,35 @@ function bindGlobalEvents() {
   document.getElementById("brand-home").addEventListener("click", (e) => {
     e.preventDefault();
     resetToForum();
+  });
+
+  document.addEventListener("click", (e) => {
+    const userMenu = document.getElementById("user-menu");
+    if (!userMenu) return;
+    const toggle = e.target.closest("#user-menu-toggle");
+    if (toggle) {
+      const menu = document.getElementById("user-menu-dropdown");
+      const isExpanded = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!isExpanded));
+      menu.classList.toggle("hidden", isExpanded);
+      return;
+    }
+    if (!userMenu.contains(e.target)) {
+      const menu = document.getElementById("user-menu-dropdown");
+      const toggleButton = document.getElementById("user-menu-toggle");
+      menu.classList.add("hidden");
+      toggleButton.setAttribute("aria-expanded", "false");
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const menu = document.getElementById("user-menu-dropdown");
+    const toggle = document.getElementById("user-menu-toggle");
+    if (menu && toggle) {
+      menu.classList.add("hidden");
+      toggle.setAttribute("aria-expanded", "false");
+    }
   });
 
   document.getElementById("modal-close").addEventListener("click", closeModal);
@@ -464,13 +487,11 @@ function bindGlobalEvents() {
 
 function resetToForum() {
   state.keyword = "";
-  state.categoryId = null;
   state.status = "All";
   document.getElementById("search-input").value = "";
   document.getElementById("clear-search-btn").classList.add("hidden");
   hideSearchFeedback();
   syncStatusUI();
-  renderCategories();
   switchView("forum");
   loadQuestions(false);
 }
@@ -529,21 +550,39 @@ function renderAuthArea() {
   notifWrapper.classList.remove("hidden");
   adminBtn.classList.toggle("hidden", state.user.role !== "admin");
 
+  const accountStatus = state.user.account_status || "active";
+  const accountStatusLabel = {
+    active: "Aktif",
+    nonaktif: "Nonaktif",
+    suspended: "Ditangguhkan",
+    deleted: "Dihapus",
+  }[accountStatus] || accountStatus;
   area.innerHTML = `
-    <div class="user-pill">
-      <span class="role-badge role-${escapeHtml(state.user.role)}">${roleLabel(state.user.role)}</span>
-      <strong>${escapeHtml(state.user.full_name)}</strong>
-      <button type="button" id="logout-btn" class="link-btn" title="Keluar">Keluar</button>
+    <div class="user-menu" id="user-menu">
+      <button type="button" id="user-menu-toggle" class="user-menu-toggle" aria-haspopup="true" aria-controls="user-menu-dropdown" aria-expanded="false">
+        ${escapeHtml(state.user.username)}
+      </button>
+      <div id="user-menu-dropdown" class="user-menu-dropdown hidden">
+        <div class="user-menu-status">
+          <span class="account-status-icon status-acc-${escapeHtml(accountStatus)}" aria-hidden="true"></span>
+          <span>${escapeHtml(accountStatusLabel)}</span>
+        </div>
+        <button type="button" id="logout-btn" class="user-menu-logout">Keluar</button>
+      </div>
     </div>
   `;
   document.getElementById("logout-btn").addEventListener("click", async () => {
-    await apiFetch("/api/auth/logout", { method: "POST" });
-    state.user = null;
-    renderAuthArea();
-    showToast("Anda telah keluar.", "info");
-    if (state.view === "admin") switchView("forum");
-    if (state.view === "detail" && state.activeQuestion) {
-      await openQuestionDetail(state.activeQuestion.question_id);
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+      state.user = null;
+      renderAuthArea();
+      showToast("Anda telah keluar.", "info");
+      if (state.view === "admin") switchView("forum");
+      if (state.view === "detail" && state.activeQuestion) {
+        await openQuestionDetail(state.activeQuestion.question_id);
+      }
+    } catch (err) {
+      showToast(err.message, "error");
     }
   });
 }
@@ -717,43 +756,6 @@ function openAuthModal(defaultTab = "login") {
 }
 
 // --- Forum Feed & Search (FR-04, FR-05, FR-08) ---
-async function loadCategories() {
-  const res = await apiFetch("/api/categories");
-  state.categories = res.items || [];
-  renderCategories();
-}
-
-function renderCategories() {
-  const list = document.getElementById("category-list");
-  const allBtn = `
-    <button class="cat-btn ${state.categoryId === null ? "active" : ""}" data-cat="all">
-      <span>Semua Kategori</span>
-    </button>
-  `;
-  const items = state.categories
-    .map(
-      (c) => `
-      <button class="cat-btn ${state.categoryId === c.category_id ? "active" : ""}" data-cat="${c.category_id}">
-        <span>${escapeHtml(c.category_name)}</span>
-        <span class="pill-count">${c.question_count}</span>
-      </button>
-    `
-    )
-    .join("");
-  list.innerHTML = allBtn + items;
-
-  list.querySelectorAll(".cat-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      state.categoryId = btn.dataset.cat === "all" ? null : Number(btn.dataset.cat);
-      renderCategories();
-      updateMobileFilterLabel();
-      closeMobileFiltersIfOpen();
-      switchView("forum");
-      await loadQuestions(false);
-    });
-  });
-}
-
 async function loadStats() {
   const stats = await apiFetch("/api/stats");
   applyStats(stats);
@@ -783,10 +785,6 @@ function renderActiveFilters() {
   if (state.keyword) {
     chips.push(`<span class="filter-tag">Kata kunci: "${escapeHtml(state.keyword)}"</span>`);
   }
-  if (state.categoryId !== null) {
-    const cat = state.categories.find((c) => c.category_id === state.categoryId);
-    if (cat) chips.push(`<span class="filter-tag">Kategori: ${escapeHtml(cat.category_name)}</span>`);
-  }
   container.innerHTML = chips.join("");
 }
 
@@ -797,7 +795,6 @@ async function loadQuestions(isSearchAction = false) {
   const params = new URLSearchParams();
   if (state.keyword) params.set("keyword", state.keyword);
   params.set("status", state.status);
-  if (state.categoryId !== null) params.set("category_id", String(state.categoryId));
   if (isSearchAction) params.set("search_action", "1");
 
   try {
@@ -834,7 +831,6 @@ function renderQuestionList(emptyMessage) {
       <article class="card q-card" data-qid="${q.question_id}">
         <div class="q-card-top">
           <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
-          <span class="cat-badge">${escapeHtml(q.category_name)}</span>
           ${q.has_image ? `<span class="img-badge">🖼️ Gambar</span>` : ""}
           ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
           ${q.relevance_score > 0 ? `<span class="muted-xs" style="margin-left:auto;">Relevansi: ${q.relevance_score}</span>` : ""}
@@ -868,10 +864,6 @@ function renderQuestionList(emptyMessage) {
 
 // --- Ask Question Modal (FR-02, FR-07) ---
 function openAskModal() {
-  const catSuggestions = state.categories
-    .map((c) => `<option value="${escapeHtml(c.category_name)}"></option>`)
-    .join("");
-
   openModal(
     "Ajukan Pertanyaan Akademik",
     `
@@ -880,13 +872,6 @@ function openAskModal() {
       <div class="form-group">
         <label for="ask-title">Judul Pertanyaan *</label>
         <input class="form-control" id="ask-title" placeholder="Contoh: Bagaimana cara menentukan titik ekuivalen titrasi asam-basa?" />
-      </div>
-      <div class="form-group">
-        <label for="ask-category-name">Mata Kuliah / Topik Bidang *</label>
-        <input class="form-control" id="ask-category-name" list="ask-cat-suggestions" placeholder="Ketik mata kuliah (misal: Fisika Dasar, Basis Data, Agribisnis, Biologi Sel)" autocomplete="off" />
-        <datalist id="ask-cat-suggestions">
-          ${catSuggestions}
-        </datalist>
       </div>
       <div class="form-group">
         <label for="ask-tags">Tag Topik (pisahkan dengan koma)</label>
@@ -921,7 +906,6 @@ function openAskModal() {
         method: "POST",
         body: JSON.stringify({
           title: document.getElementById("ask-title").value,
-          category_name: document.getElementById("ask-category-name").value,
           tags: document.getElementById("ask-tags").value,
           description: document.getElementById("ask-desc").value,
           image_url: askPicker.getValue(),
@@ -932,7 +916,7 @@ function openAskModal() {
       state.activeQuestion = created;
       switchView("detail");
       renderQuestionDetail(created);
-      Promise.all([loadStats(), loadCategories(), loadQuestions(false)]);
+      Promise.all([loadStats(), loadQuestions(false)]);
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
@@ -978,7 +962,6 @@ function renderQuestionDetail(q) {
     <article class="card detail-card">
       <div class="q-card-top">
         <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
-        <span class="cat-badge">${escapeHtml(q.category_name)}</span>
         ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
         <span class="muted-xs" style="margin-left:auto;">${formatDate(q.created_at)} &bull; ${q.views} kali dilihat</span>
       </div>
@@ -1021,7 +1004,6 @@ function renderQuestionDetail(q) {
           ? q.answers
               .map((a) => {
                 const userStars = a.user_rating || 0;
-                const displayStars = userStars || Math.round(a.avg_rating || 0);
                 const ratingSummary = a.rating_count
                   ? `<span class="rating-avg-badge">★ ${Number(a.avg_rating).toFixed(1)}</span> <span>(${a.rating_count} penilaian)</span>`
                   : `<span>Belum ada rating</span>`;
@@ -1046,7 +1028,7 @@ function renderQuestionDetail(q) {
                   ${[1, 2, 3, 4, 5]
                     .map(
                       (star) => `
-                    <button type="button" class="star-btn ${star <= displayStars ? "filled" : ""}" data-star="${star}" data-aid="${a.answer_id}" title="Beri ${star} bintang">★</button>
+                    <button type="button" class="star-btn ${star <= userStars ? "filled" : ""}" data-star="${star}" data-aid="${a.answer_id}" aria-pressed="${star <= userStars}" title="Beri ${star} bintang">★</button>
                   `
                     )
                     .join("")}
@@ -1105,14 +1087,12 @@ function renderQuestionDetail(q) {
   view.querySelectorAll(".rating-bar").forEach((bar) => {
     const aid = Number(bar.dataset.aid);
     const stars = [...bar.querySelectorAll(".star-btn")];
+    const starRow = bar.querySelector(".star-row");
 
     stars.forEach((btn) => {
       const starVal = Number(btn.dataset.star);
       btn.addEventListener("mouseenter", () => {
         stars.forEach((s) => s.classList.toggle("preview", Number(s.dataset.star) <= starVal));
-      });
-      btn.addEventListener("mouseleave", () => {
-        stars.forEach((s) => s.classList.remove("preview"));
       });
       btn.addEventListener("click", async () => {
         if (!state.user) {
@@ -1120,15 +1100,19 @@ function renderQuestionDetail(q) {
           openAuthModal("login");
           return;
         }
+        stars.forEach((s) => {
+          s.disabled = true;
+        });
         try {
           const res = await apiFetch(`/api/answers/${aid}/vote`, {
             method: "POST",
             body: JSON.stringify({ rating: starVal }),
           });
-          const activeCount = res.user_rating || Math.round(res.avg_rating || 0);
+          const activeCount = res.user_rating || 0;
           stars.forEach((s) => {
             s.classList.remove("preview");
             s.classList.toggle("filled", Number(s.dataset.star) <= activeCount);
+            s.setAttribute("aria-pressed", String(Number(s.dataset.star) <= activeCount));
           });
           const metaEl = document.getElementById(`rating-meta-${aid}`);
           const avgHtml = res.rating_count
@@ -1138,8 +1122,15 @@ function renderQuestionDetail(q) {
           metaEl.innerHTML = `${avgHtml} ${userHtml}`;
         } catch (err) {
           showToast(err.message, "error");
+        } finally {
+          stars.forEach((s) => {
+            s.disabled = false;
+          });
         }
       });
+    });
+    starRow.addEventListener("mouseleave", () => {
+      stars.forEach((s) => s.classList.remove("preview"));
     });
   });
 
@@ -1541,7 +1532,6 @@ function renderModerationSubtab() {
         <div class="mod-card">
           <div class="q-card-top">
             <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
-            <span class="cat-badge">${escapeHtml(q.category_name)}</span>
             ${q.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
             ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
             <span class="muted-xs" style="margin-left:auto;">${escapeHtml(q.author_name)} &bull; ${formatDate(q.created_at)}</span>
