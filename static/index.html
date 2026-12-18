@@ -186,6 +186,32 @@
         </aside>
       </section>
 
+      <!-- User Profile View -->
+      <section id="profile-view" class="profile-view hidden">
+        <div class="profile-header card">
+          <div>
+            <span class="badge badge-profile">Profil Pengguna</span>
+            <h2 id="profile-name"></h2>
+            <p id="profile-identity" class="muted-sm"></p>
+          </div>
+          <button type="button" id="profile-back-btn" class="btn btn-outline btn-sm">&larr; Kembali ke Forum</button>
+        </div>
+        <div class="profile-activity-grid">
+          <section class="card profile-activity-panel">
+            <h3>Riwayat Pertanyaan</h3>
+            <div id="profile-questions" class="profile-activity-list"></div>
+          </section>
+          <section class="card profile-activity-panel">
+            <h3>Rating yang Diberikan</h3>
+            <div id="profile-ratings" class="profile-activity-list"></div>
+          </section>
+          <section class="card profile-activity-panel">
+            <h3>Balasan yang Dikirim</h3>
+            <div id="profile-answers" class="profile-activity-list"></div>
+          </section>
+        </div>
+      </section>
+
       <!-- Admin Dashboard View -->
       <section id="admin-view" class="admin-layout hidden">
         <div class="admin-header card">

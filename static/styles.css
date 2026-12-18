@@ -709,6 +709,11 @@ mark.hl {
   background: linear-gradient(to right, rgba(5, 150, 105, 0.04), transparent);
 }
 
+.answer-card.profile-answer-highlight {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
 .rating-bar {
   display: flex;
   align-items: center;
@@ -820,8 +825,8 @@ body.dark .rating-avg-badge {
 }
 
 .user-menu-toggle {
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
   color: var(--text);
   font: inherit;
   font-size: 0.84rem;
@@ -862,17 +867,19 @@ body.dark .rating-avg-badge {
   width: 0.58rem;
   height: 0.58rem;
   border-radius: 50%;
-  background: currentColor;
   flex: 0 0 auto;
 }
 
+.account-status-icon.role-mahasiswa { background: var(--text-muted); }
+.account-status-icon.role-tutor { background: var(--primary); }
+.account-status-icon.role-admin { background: var(--danger); }
+
+.user-menu-profile,
 .user-menu-logout {
   width: 100%;
   text-align: left;
   border: 0;
-  border-top: 1px solid var(--border);
   background: transparent;
-  color: var(--danger);
   font: inherit;
   font-size: 0.82rem;
   font-weight: 700;
@@ -880,15 +887,212 @@ body.dark .rating-avg-badge {
   cursor: pointer;
 }
 
+.user-menu-profile {
+  color: var(--primary);
+}
+
+.user-menu-logout {
+  border-top: 1px solid var(--border);
+  color: var(--danger);
+}
+
+.user-menu-profile:hover,
 .user-menu-logout:hover {
-  background: var(--danger-soft);
+  background: var(--surface-2);
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
 }
 
-.account-status-icon.status-acc-active { background: var(--emerald); }
-.account-status-icon.status-acc-nonaktif { background: var(--amber); }
-.account-status-icon.status-acc-suspended { background: var(--danger); }
-.account-status-icon.status-acc-deleted { background: var(--text-subtle); }
+.user-menu-logout:hover {
+  background: var(--danger-soft);
+}
+
+.profile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem;
+  margin-bottom: 1rem;
+}
+
+.profile-header h2 {
+  margin: 0.4rem 0 0.1rem;
+  font-size: 1.25rem;
+}
+
+.profile-header p {
+  margin: 0;
+}
+
+.badge-profile {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.profile-activity-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.profile-activity-panel {
+  padding: 1rem;
+  min-width: 0;
+}
+
+.profile-activity-panel h3 {
+  margin: 0 0 0.8rem;
+  font-size: 0.98rem;
+}
+
+.profile-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.profile-activity-item {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.profile-activity-item > strong {
+  display: block;
+  margin-top: 0.45rem;
+  font-size: 0.84rem;
+}
+
+.profile-activity-item > p {
+  margin: 0.4rem 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.profile-activity-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.profile-activity-meta time {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-size: 0.7rem;
+}
+
+.profile-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.profile-delete-btn:hover,
+.profile-delete-btn:focus-visible {
+  border-color: var(--danger-soft);
+  background: var(--danger-soft);
+}
+
+.profile-cancel-rating {
+  margin-top: 0.55rem;
+}
+
+.profile-question-link {
+  display: block;
+  margin: 0.45rem 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-question-link:hover {
+  text-decoration: underline;
+}
+
+.profile-question-link:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.profile-rating-stars {
+  color: #f59e0b;
+  letter-spacing: 0.04em;
+}
+
+.profile-answer-link {
+  display: block;
+  width: 100%;
+  margin-top: 0.45rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-answer-link strong {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.profile-answer-link span {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.profile-answer-link:hover strong {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.profile-answer-link:disabled {
+  cursor: not-allowed;
+}
+
+.profile-answer-link:disabled:hover strong {
+  color: inherit;
+  text-decoration: none;
+}
+
+.profile-empty {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--text-subtle);
+  font-size: 0.82rem;
+  text-align: center;
+}
 
 .notif-wrapper {
   position: relative;
@@ -1248,6 +1452,9 @@ body.dark .rating-avg-badge {
   .forum-layout {
     grid-template-columns: 220px minmax(0, 1fr);
   }
+  .profile-activity-grid {
+    grid-template-columns: 1fr 1fr;
+  }
   .sidebar-right {
     display: none;
   }
@@ -1257,6 +1464,13 @@ body.dark .rating-avg-badge {
   .forum-layout {
     grid-template-columns: 1fr;
     gap: 0.75rem;
+  }
+  .profile-activity-grid {
+    grid-template-columns: 1fr;
+  }
+  .profile-header {
+    align-items: flex-start;
+    flex-direction: column;
   }
   .mobile-filter-toggle {
     display: flex;

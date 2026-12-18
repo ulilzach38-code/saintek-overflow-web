@@ -10,7 +10,8 @@ const state = {
   status: "All",
   questions: [],
   activeQuestion: null,
-  view: "forum", // 'forum' | 'detail' | 'admin'
+  detailReturnView: "forum",
+  view: "forum", // 'forum' | 'detail' | 'admin' | 'profile'
   adminTab: "users", // 'users' | 'moderation'
   modSubtab: "reports", // 'reports' | 'public' | 'logs'
   adminModData: null,
@@ -442,6 +443,7 @@ function bindGlobalEvents() {
   document.getElementById("open-login-btn").addEventListener("click", () => openAuthModal("login"));
   document.getElementById("admin-nav-btn").addEventListener("click", () => openAdminDashboard());
   document.getElementById("back-to-forum-btn").addEventListener("click", () => resetToForum());
+  document.getElementById("profile-back-btn").addEventListener("click", () => resetToForum());
 
   // Notifications
   document.getElementById("notif-btn").addEventListener("click", (e) => {
@@ -501,18 +503,26 @@ function switchView(viewName) {
   const forumView = document.getElementById("forum-view");
   const centerFeed = document.getElementById("center-feed");
   const detailView = document.getElementById("question-detail-view");
+  const profileView = document.getElementById("profile-view");
   const adminView = document.getElementById("admin-view");
 
   if (viewName === "admin") {
     forumView.classList.add("hidden");
+    profileView.classList.add("hidden");
     adminView.classList.remove("hidden");
   } else if (viewName === "detail") {
     adminView.classList.add("hidden");
+    profileView.classList.add("hidden");
     forumView.classList.remove("hidden");
     centerFeed.classList.add("hidden");
     detailView.classList.remove("hidden");
+  } else if (viewName === "profile") {
+    adminView.classList.add("hidden");
+    forumView.classList.add("hidden");
+    profileView.classList.remove("hidden");
   } else {
     adminView.classList.add("hidden");
+    profileView.classList.add("hidden");
     forumView.classList.remove("hidden");
     detailView.classList.add("hidden");
     centerFeed.classList.remove("hidden");
@@ -550,13 +560,6 @@ function renderAuthArea() {
   notifWrapper.classList.remove("hidden");
   adminBtn.classList.toggle("hidden", state.user.role !== "admin");
 
-  const accountStatus = state.user.account_status || "active";
-  const accountStatusLabel = {
-    active: "Aktif",
-    nonaktif: "Nonaktif",
-    suspended: "Ditangguhkan",
-    deleted: "Dihapus",
-  }[accountStatus] || accountStatus;
   area.innerHTML = `
     <div class="user-menu" id="user-menu">
       <button type="button" id="user-menu-toggle" class="user-menu-toggle" aria-haspopup="true" aria-controls="user-menu-dropdown" aria-expanded="false">
@@ -564,20 +567,26 @@ function renderAuthArea() {
       </button>
       <div id="user-menu-dropdown" class="user-menu-dropdown hidden">
         <div class="user-menu-status">
-          <span class="account-status-icon status-acc-${escapeHtml(accountStatus)}" aria-hidden="true"></span>
-          <span>${escapeHtml(accountStatusLabel)}</span>
+          <span class="account-status-icon role-${escapeHtml(state.user.role)}" aria-hidden="true"></span>
+          <span>${roleLabel(state.user.role)}</span>
         </div>
+        <button type="button" id="profile-btn" class="user-menu-profile">Profil</button>
         <button type="button" id="logout-btn" class="user-menu-logout">Keluar</button>
       </div>
     </div>
   `;
+  document.getElementById("profile-btn").addEventListener("click", async () => {
+    document.getElementById("user-menu-dropdown").classList.add("hidden");
+    document.getElementById("user-menu-toggle").setAttribute("aria-expanded", "false");
+    await openProfilePage();
+  });
   document.getElementById("logout-btn").addEventListener("click", async () => {
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
       state.user = null;
       renderAuthArea();
       showToast("Anda telah keluar.", "info");
-      if (state.view === "admin") switchView("forum");
+      if (state.view === "admin" || state.view === "profile") switchView("forum");
       if (state.view === "detail" && state.activeQuestion) {
         await openQuestionDetail(state.activeQuestion.question_id);
       }
@@ -585,6 +594,161 @@ function renderAuthArea() {
       showToast(err.message, "error");
     }
   });
+}
+
+async function openProfilePage() {
+  if (!state.user) {
+    showToast("Silakan login untuk melihat profil.", "error");
+    openAuthModal("login");
+    return;
+  }
+  try {
+    await refreshProfilePage();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function refreshProfilePage() {
+  const activity = await apiFetch("/api/profile/activity");
+  renderProfilePage(activity);
+  switchView("profile");
+}
+
+function renderProfilePage(activity) {
+  document.getElementById("profile-name").textContent = state.user.full_name;
+  document.getElementById("profile-identity").textContent =
+    `@${state.user.username} · ${roleLabel(state.user.role)}`;
+
+  const questionList = document.getElementById("profile-questions");
+  questionList.innerHTML = activity.questions.length
+    ? activity.questions.map((question) => `
+        <article class="profile-activity-item">
+          <div class="profile-activity-meta">
+            <span class="status-badge status-${escapeHtml(question.status)}">${escapeHtml(question.status)}</span>
+            ${question.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
+            <time>${formatDate(question.created_at)}</time>
+            ${question.is_hidden ? "" : `<button type="button" class="profile-delete-btn" data-kind="question" data-id="${question.question_id}" aria-label="Hapus pertanyaan" title="Hapus pertanyaan">${renderTrashIcon()}</button>`}
+          </div>
+          <button type="button" class="profile-question-link" data-qid="${question.question_id}" ${question.is_hidden ? "disabled" : ""}>
+            ${escapeHtml(question.title)}
+          </button>
+          <span class="muted-xs">${question.answer_count} jawaban</span>
+        </article>`)
+      .join("")
+    : `<p class="profile-empty">Belum ada pertanyaan yang diunggah.</p>`;
+
+  const ratingList = document.getElementById("profile-ratings");
+  ratingList.innerHTML = activity.ratings.length
+    ? activity.ratings.map((rating) => `
+        <article class="profile-activity-item">
+          <div class="profile-activity-meta">
+            <span class="profile-rating-stars" aria-label="${rating.rating} dari 5 bintang">${"★".repeat(rating.rating)}${"☆".repeat(5 - rating.rating)}</span>
+            <time>${formatDate(rating.created_at)}</time>
+          </div>
+          <strong>${escapeHtml(rating.question_title)}</strong>
+          <p>${escapeHtml(rating.answer_text)}</p>
+          <span class="muted-xs">Jawaban dari ${escapeHtml(rating.answer_author)}${rating.answer_hidden ? " · Disembunyikan" : ""}</span>
+          <button type="button" class="btn btn-outline btn-xs profile-cancel-rating" data-aid="${rating.answer_id}">Batalkan rating</button>
+        </article>`)
+      .join("")
+    : `<p class="profile-empty">Belum ada rating yang diberikan.</p>`;
+
+  const answerList = document.getElementById("profile-answers");
+  answerList.innerHTML = activity.answers.length
+    ? activity.answers.map((answer) => `
+        <article class="profile-activity-item">
+          <div class="profile-activity-meta">
+            <span class="status-badge status-${escapeHtml(answer.question_status)}">${escapeHtml(answer.question_status)}</span>
+            ${answer.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
+            ${answer.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
+            <time>${formatDate(answer.created_at)}</time>
+            ${answer.is_hidden ? "" : `<button type="button" class="profile-delete-btn" data-kind="answer" data-id="${answer.answer_id}" aria-label="Hapus jawaban" title="Hapus jawaban">${renderTrashIcon()}</button>`}
+          </div>
+          <button type="button" class="profile-answer-link" data-qid="${answer.question_id}" data-aid="${answer.answer_id}" ${answer.question_hidden ? "disabled" : ""}>
+            <strong>${escapeHtml(answer.question_title)}</strong>
+            <span>${escapeHtml(answer.answer_text)}</span>
+          </button>
+          ${answer.question_hidden ? `<span class="muted-xs">Pertanyaan sudah dihapus dari forum</span>` : ""}
+          ${answer.edited_by_admin ? `<span class="muted-xs">Diedit oleh admin</span>` : ""}
+        </article>`)
+      .join("")
+    : `<p class="profile-empty">Belum ada balasan yang dikirim.</p>`;
+
+  questionList.querySelectorAll(".profile-question-link:not(:disabled)").forEach((button) => {
+    button.addEventListener("click", () => openQuestionDetail(Number(button.dataset.qid), "profile"));
+  });
+  answerList.querySelectorAll(".profile-answer-link:not(:disabled)").forEach((button) => {
+    button.addEventListener("click", () =>
+      openQuestionDetail(Number(button.dataset.qid), "profile", Number(button.dataset.aid))
+    );
+  });
+  document.querySelectorAll(".profile-delete-btn").forEach((button) => {
+    button.addEventListener("click", () =>
+      confirmDeleteProfileItem(button.dataset.kind, Number(button.dataset.id))
+    );
+  });
+  document.querySelectorAll(".profile-cancel-rating").forEach((button) => {
+    button.addEventListener("click", () => cancelProfileRating(Number(button.dataset.aid)));
+  });
+}
+
+function renderTrashIcon() {
+  return `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3.5 5.5h13M8 5.5V3.8h4v1.7m-6.5 0 .7 11h7.6l.7-11M8.2 8.3v5.5m3.6-5.5v5.5" />
+  </svg>`;
+}
+
+function confirmDeleteProfileItem(kind, id) {
+  const isQuestion = kind === "question";
+  const label = isQuestion ? "pertanyaan" : "jawaban";
+  openModal(
+    `Hapus ${isQuestion ? "Pertanyaan" : "Jawaban"}`,
+    `
+      <p>Konten ini akan dihapus dari forum dan tidak lagi ditampilkan di riwayat profil.</p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" id="cancel-profile-delete">Batal</button>
+        <button type="button" class="btn btn-danger" id="confirm-profile-delete">Hapus ${label}</button>
+      </div>
+    `
+  );
+  document.getElementById("cancel-profile-delete").addEventListener("click", closeModal);
+  document.getElementById("confirm-profile-delete").addEventListener("click", async () => {
+    const confirmButton = document.getElementById("confirm-profile-delete");
+    confirmButton.disabled = true;
+    try {
+      const res = await apiFetch(`/api/${isQuestion ? "questions" : "answers"}/${id}`, {
+        method: "DELETE",
+      });
+      closeModal();
+      showToast(res.message, "success");
+      try {
+        await refreshProfilePage();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    } catch (err) {
+      confirmButton.disabled = false;
+      showToast(err.message, "error");
+    }
+  });
+}
+
+async function cancelProfileRating(answerId) {
+  const cancelButton = document.querySelector(`.profile-cancel-rating[data-aid="${answerId}"]`);
+  if (cancelButton) cancelButton.disabled = true;
+  try {
+    await apiFetch(`/api/answers/${answerId}/vote`, { method: "DELETE" });
+    showToast("Rating berhasil dibatalkan.", "success");
+    try {
+      await refreshProfilePage();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+    if (cancelButton) cancelButton.disabled = false;
+  }
 }
 
 async function loadNotifications() {
@@ -914,6 +1078,7 @@ function openAskModal() {
       closeModal();
       showToast("Pertanyaan berhasil dipublikasikan!", "success");
       state.activeQuestion = created;
+      state.detailReturnView = "forum";
       switchView("detail");
       renderQuestionDetail(created);
       Promise.all([loadStats(), loadQuestions(false)]);
@@ -930,12 +1095,21 @@ function openAskModal() {
 }
 
 // --- Question Detail, Answer, Voting, Report (FR-03, FR-06, FR-07) ---
-async function openQuestionDetail(questionId) {
+async function openQuestionDetail(questionId, returnView = "forum", answerId = null) {
   try {
     const q = await apiFetch(`/api/questions/${questionId}`);
     state.activeQuestion = q;
+    state.detailReturnView = returnView;
     switchView("detail");
     renderQuestionDetail(q);
+    if (answerId !== null) {
+      const answerCard = document.querySelector(`.answer-card[data-aid="${answerId}"]`);
+      if (answerCard) {
+        answerCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        answerCard.classList.add("profile-answer-highlight");
+        setTimeout(() => answerCard.classList.remove("profile-answer-highlight"), 2400);
+      }
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -956,7 +1130,7 @@ function renderQuestionDetail(q) {
 
   view.innerHTML = `
     <div class="detail-back">
-      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; Kembali ke Daftar Pertanyaan</button>
+      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; ${state.detailReturnView === "profile" ? "Kembali ke Profil" : "Kembali ke Daftar Pertanyaan"}</button>
     </div>
 
     <article class="card detail-card">
@@ -1078,9 +1252,15 @@ function renderQuestionDetail(q) {
     img.addEventListener("click", () => openImageLightbox(img.src, img.dataset.title || "Lampiran Gambar"));
   });
 
-  document.getElementById("back-feed-btn").addEventListener("click", () => {
+  document.getElementById("back-feed-btn").addEventListener("click", async () => {
+    const returnView = state.detailReturnView;
+    state.detailReturnView = "forum";
+    if (returnView === "profile") {
+      switchView("profile");
+      return;
+    }
     switchView("forum");
-    loadQuestions(false);
+    await loadQuestions(false);
   });
 
   // Star Rating buttons (FR-06)

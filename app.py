@@ -209,6 +209,11 @@ def create_handler(db_path: str = DB_PATH):
                     self._send_json(200, {"user": user})
                     return
 
+                if path == "/api/profile/activity":
+                    user = self._require_user()
+                    self._send_json(200, question_ctrl.profile_activity(user))
+                    return
+
                 if path == "/api/notifications":
                     user = self._require_user()
                     self._send_json(200, {"items": auth_ctrl.notifications(user)})
@@ -355,6 +360,27 @@ def create_handler(db_path: str = DB_PATH):
             path = parsed.path
 
             try:
+                m_question = re.fullmatch(r"/api/questions/(\d+)", path)
+                if m_question:
+                    user = self._require_user()
+                    res = question_ctrl.delete_question(int(m_question.group(1)), user)
+                    self._send_json(200, res)
+                    return
+
+                m_answer_vote = re.fullmatch(r"/api/answers/(\d+)/vote", path)
+                if m_answer_vote:
+                    user = self._require_user()
+                    res = question_ctrl.cancel_rating(int(m_answer_vote.group(1)), user)
+                    self._send_json(200, res)
+                    return
+
+                m_answer = re.fullmatch(r"/api/answers/(\d+)", path)
+                if m_answer:
+                    user = self._require_user()
+                    res = question_ctrl.delete_answer(int(m_answer.group(1)), user)
+                    self._send_json(200, res)
+                    return
+
                 m_user = re.fullmatch(r"/api/admin/users/(\d+)", path)
                 if m_user:
                     user = self._require_user()

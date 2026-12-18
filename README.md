@@ -44,6 +44,7 @@ Buka browser dan kunjungi: **http://127.0.0.1:8000** (cek status koneksi DB di `
 ## Cakupan Fitur Sesuai Dokumen RPL (`saintek-overflow-fr02`)
 
 - **FR-01 / UC-01 (Login & Sesi):** Autentikasi username/email dan password, pemblokiran akun `suspended`/`nonaktif`/`deleted`, redirect berdasarkan role, serta registrasi akun baru.
+- **Profil Pengguna:** Menu akun menampilkan peran dan menyediakan riwayat pertanyaan, jawaban, serta rating. Pemilik dapat menghapus kontennya dari forum, membatalkan rating, dan membuka pertanyaan dari riwayat jawaban.
 - **FR-02 / UC-02 (Ajukan Pertanyaan):** Formulir judul, deskripsi, tag topik, dan lampiran gambar opsional dengan validasi kolom wajib.
 - **FR-03 / UC-03 (Menjawab Pertanyaan):** Pengiriman jawaban beserta lampiran gambar opsional pada detail pertanyaan, transisi status otomatis `Open` -> `Answered`, dan penandaan jawaban terbaik (`Resolved`).
 - **FR-04 / UC-04 (Full-Text Search):** `SearchController` & `PencarianService` memindai judul, deskripsi, tag, dan jawaban lalu mengurutkan berdasarkan skor relevansi tertinggi serta menyorot kata kunci.

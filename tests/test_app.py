@@ -134,9 +134,57 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(v3["rating_count"], 1)
         self.assertEqual(v3["user_rating"], 4)
 
+        mhs_activity = self.questions.profile_activity(mhs)
+        self.assertIn(qid, [item["question_id"] for item in mhs_activity["questions"]])
+        self.assertIn(
+            (aid, 4),
+            [(item["answer_id"], item["rating"]) for item in mhs_activity["ratings"]],
+        )
+        self.assertNotIn(aid, [item["answer_id"] for item in mhs_activity["answers"]])
+        cancelled_rating = self.questions.cancel_rating(aid, mhs)
+        self.assertIsNone(cancelled_rating["user_rating"])
+        self.assertEqual(cancelled_rating["rating_count"], 0)
+        self.assertNotIn(
+            aid,
+            [item["answer_id"] for item in self.questions.profile_activity(mhs)["ratings"]],
+        )
+
+        tutor_activity = self.questions.profile_activity(tutor)
+        self.assertIn(aid, [item["answer_id"] for item in tutor_activity["answers"]])
+
         # Mark Resolved
         resolved = self.questions.resolve(qid, mhs, {"answer_id": aid})
         self.assertEqual(resolved["status"], "Resolved")
+
+        with self.assertRaises(ValidationError) as not_owner:
+            self.questions.delete_answer(aid, mhs)
+        self.assertEqual(not_owner.exception.status_code, 403)
+
+        with self.assertRaises(ValidationError) as not_question_owner:
+            self.questions.delete_question(qid, tutor)
+        self.assertEqual(not_question_owner.exception.status_code, 403)
+
+        self.questions.vote(aid, mhs, {"rating": 4})
+        deleted_answer = self.questions.delete_answer(aid, tutor)
+        self.assertIn("dihapus", deleted_answer["message"].lower())
+        cancelled_hidden_rating = self.questions.cancel_rating(aid, mhs)
+        self.assertEqual(cancelled_hidden_rating["rating_count"], 0)
+        reopened = self.questions.detail(qid, mhs)
+        self.assertEqual(reopened["status"], "Open")
+        self.assertEqual(reopened["answers"], [])
+
+        deleted_question = self.questions.delete_question(qid, mhs)
+        self.assertIn("dihapus", deleted_question["message"].lower())
+        with self.assertRaises(ValidationError):
+            self.questions.detail(qid, mhs)
+        self.assertNotIn(
+            qid,
+            [item["question_id"] for item in self.questions.profile_activity(mhs)["questions"]],
+        )
+        self.assertNotIn(
+            aid,
+            [item["answer_id"] for item in self.questions.profile_activity(tutor)["answers"]],
+        )
 
     def test_fr04_fr05_fr08_search_and_filter(self):
         # FR-08: Reject empty or < 3 chars search action
