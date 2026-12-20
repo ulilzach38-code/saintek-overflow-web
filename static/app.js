@@ -46,6 +46,7 @@ function formatDate(dateStr) {
 
 function roleLabel(role) {
   if (role === "tutor") return "Peer Tutor";
+  if (role === "dosen") return "Dosen";
   if (role === "admin") return "Admin";
   return "Mahasiswa";
 }
@@ -245,9 +246,6 @@ const FST_PRODI_LIST = [
 function applyStats(stats) {
   if (!stats) return;
   state.stats = stats;
-  document.getElementById("stat-questions").textContent = stats.total_questions;
-  document.getElementById("stat-answers").textContent = stats.total_answers;
-  document.getElementById("stat-tutors").textContent = stats.active_tutors;
   document.getElementById("count-all").textContent = stats.total_questions;
   document.getElementById("count-open").textContent = stats.open_count;
   document.getElementById("count-answered").textContent = stats.answered_count;
@@ -1559,6 +1557,7 @@ function openAdminUserModal(userObj) {
         <select class="form-control" id="au-role">
           <option value="mahasiswa" ${userObj?.role === "mahasiswa" ? "selected" : ""}>Mahasiswa</option>
           <option value="tutor" ${userObj?.role === "tutor" ? "selected" : ""}>Peer Tutor</option>
+          <option value="dosen" ${userObj?.role === "dosen" ? "selected" : ""}>Dosen</option>
           <option value="admin" ${userObj?.role === "admin" ? "selected" : ""}>Admin</option>
         </select>
       </div>

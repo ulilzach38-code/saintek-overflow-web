@@ -693,7 +693,7 @@ class QuestionService:
             conn.close()
 
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        if user["role"] not in ("mahasiswa", "tutor", "admin"):
+        if user["role"] not in ("mahasiswa", "tutor", "dosen", "admin"):
             raise ValidationError("Anda tidak memiliki izin mengajukan pertanyaan.", 403)
 
         title = (payload.get("title") or "").strip()
@@ -891,8 +891,8 @@ class QuestionService:
             if not q_row:
                 raise ValidationError("Pertanyaan tidak ditemukan.", 404)
 
-            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "admin"):
-                raise ValidationError("Hanya pemilik pertanyaan, Tutor, atau Admin yang dapat menandai selesai.", 403)
+            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "dosen", "admin"):
+                raise ValidationError("Hanya pemilik pertanyaan, Tutor, Dosen, atau Admin yang dapat menandai selesai.", 403)
 
             ans_count = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM answers WHERE question_id = ? AND is_hidden = 0",
@@ -1137,7 +1137,7 @@ class AdminService:
             raise ValidationError("Nama lengkap, username, dan email kampus wajib diisi.", 400)
         if "@" not in email or "." not in email.split("@")[-1]:
             raise ValidationError("Format email tidak valid.", 400)
-        if role not in ("mahasiswa", "tutor", "admin"):
+        if role not in ("mahasiswa", "tutor", "dosen", "admin"):
             raise ValidationError("Role pengguna tidak valid.", 400)
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
@@ -1188,7 +1188,7 @@ class AdminService:
                 raise ValidationError("Nama dan email wajib diisi.", 400)
             if "@" not in email or "." not in email.split("@")[-1]:
                 raise ValidationError("Format email tidak valid.", 400)
-            if role not in ("mahasiswa", "tutor", "admin"):
+            if role not in ("mahasiswa", "tutor", "dosen", "admin"):
                 raise ValidationError("Role tidak valid.", 400)
             if account_status not in ("active", "nonaktif", "suspended", "deleted"):
                 raise ValidationError("Status akun tidak valid.", 400)

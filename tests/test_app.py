@@ -4,6 +4,7 @@ Tests Database, Services, and Controllers end-to-end against a temporary SQLite 
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -46,9 +47,63 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(res["user"]["role"], "mahasiswa")
         self.assertIsNotNone(self.auth.current_user(res["token"]))
 
+    def test_updated_demo_account_roles_and_passwords(self):
+        for username in ("nafisyatul.az", "hanif.ihsan"):
+            user = self.auth.login({"identifier": username, "password": "mahasiswa123"})["user"]
+            self.assertEqual(user["role"], "mahasiswa")
+            with self.assertRaises(ValidationError):
+                self.auth.login({"identifier": username, "password": "tutor123"})
+
+        dosen = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
+        self.assertEqual(dosen["role"], "dosen")
+        with self.assertRaises(ValidationError):
+            self.auth.login({"identifier": "dewi.khairani", "password": "tutor123"})
+
+    def test_sqlite_migrates_existing_user_role_constraint(self):
+        legacy_db_path = os.path.join(self.tmp_dir.name, "legacy_saintek.db")
+        conn = sqlite3.connect(legacy_db_path)
+        conn.execute(
+            """
+            CREATE TABLE users_legacy (
+                user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                full_name TEXT NOT NULL,
+                nim TEXT UNIQUE,
+                prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
+                email TEXT NOT NULL UNIQUE,
+                password TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'admin')),
+                account_status TEXT NOT NULL DEFAULT 'active'
+                    CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO users_legacy (username, full_name, email, password, role) VALUES "
+            "('old.user', 'Old User', 'old@example.com', 'hash', 'mahasiswa')"
+        )
+        conn.execute("ALTER TABLE users_legacy RENAME TO users")
+        conn.execute(
+            "CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(user_id))"
+        )
+        conn.execute("INSERT INTO sessions (token, user_id) VALUES ('legacy-token', 1)")
+        conn.commit()
+        conn.close()
+
+        init_db(legacy_db_path)
+        conn = sqlite3.connect(legacy_db_path)
+        conn.execute("UPDATE users SET role = 'dosen' WHERE username = 'old.user'")
+        conn.commit()
+        role = conn.execute("SELECT role FROM users WHERE username = 'old.user'").fetchone()[0]
+        foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+        conn.close()
+        self.assertEqual(role, "dosen")
+        self.assertEqual(foreign_key_violations, [])
+
     def test_fr02_fr03_fr06_fr07_question_answer_vote_lifecycle(self):
         mhs = self.auth.login({"identifier": "ulil.ahmad", "password": "mahasiswa123"})["user"]
-        tutor = self.auth.login({"identifier": "nafisyatul.az", "password": "tutor123"})["user"]
+        tutor = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
 
         # FR-07: Validation error on empty fields
         with self.assertRaises(ValidationError) as ctx:
@@ -153,7 +208,7 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertIn(aid, [item["answer_id"] for item in tutor_activity["answers"]])
 
         # Mark Resolved
-        resolved = self.questions.resolve(qid, mhs, {"answer_id": aid})
+        resolved = self.questions.resolve(qid, tutor, {"answer_id": aid})
         self.assertEqual(resolved["status"], "Resolved")
 
         with self.assertRaises(ValidationError) as not_owner:

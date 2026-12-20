@@ -36,9 +36,9 @@ Buka browser dan kunjungi: **http://127.0.0.1:8000** (cek status koneksi DB di `
 | --- | --- | --- | --- |
 | **Mahasiswa** | `ulil.ahmad` | `ulil@saintek.uinjkt.ac.id` | `mahasiswa123` |
 | **Mahasiswa** | `zahra.ayudi` | `zahra@saintek.uinjkt.ac.id` | `mahasiswa123` |
-| **Peer Tutor** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `tutor123` |
-| **Peer Tutor** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `tutor123` |
-| **Peer Tutor** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `tutor123` |
+| **Mahasiswa** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `mahasiswa123` |
+| **Mahasiswa** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `mahasiswa123` |
+| **Dosen** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `dosen123` |
 | **Admin** | `admin.saintek` | `admin@saintek.uinjkt.ac.id` | `admin123` |
 
 ## Cakupan Fitur Sesuai Dokumen RPL (`saintek-overflow-fr02`)
