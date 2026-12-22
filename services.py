@@ -274,11 +274,8 @@ class AuthService:
 
 class PencarianService:
     """
-    Implements Full-Text Search (FR-04, FR-08, UC-04, Activity Diagram, Sequence Diagram)
-    and Question Status Filter (FR-05, UC-05).
+    Implements Full-Text Search (FR-04, FR-08, UC-04, Activity Diagram, Sequence Diagram).
     """
-
-    VALID_STATUSES = {"All", "Open", "Answered", "Resolved"}
 
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
@@ -295,16 +292,13 @@ class PencarianService:
     def execute_search(
         self,
         keyword: str = "",
-        status: str = "All",
         category_id: int | None = None,
         is_search_action: bool = False,
         conn: UnifiedConnection | None = None,
     ) -> dict[str, Any]:
         cleaned_kw = self.validate_keyword(keyword, is_search_action=is_search_action)
-        if status not in self.VALID_STATUSES:
-            raise ValidationError("Status filter tidak valid.", 400)
 
-        cache_key = f"search:{status}:{category_id}:{cleaned_kw.lower()}"
+        cache_key = f"search:{category_id}:{cleaned_kw.lower()}"
         cached = cache_get(self.db_path, cache_key)
         if cached is not None:
             return cached
@@ -318,10 +312,6 @@ class PencarianService:
         try:
             where_clauses = ["q.is_hidden = 0"]
             params: list[Any] = []
-
-            if status != "All":
-                where_clauses.append("q.status = ?")
-                params.append(status)
 
             if category_id is not None:
                 where_clauses.append("q.category_id = ?")
@@ -430,8 +420,6 @@ class PencarianService:
             if not results:
                 if cleaned_kw:
                     empty_message = "Pencarian tidak ditemukan. Coba gunakan kata kunci lain."
-                elif status != "All":
-                    empty_message = "Tidak ada pertanyaan dengan status ini saat ini."
                 else:
                     empty_message = "Belum ada pertanyaan yang tersedia."
 
@@ -439,7 +427,6 @@ class PencarianService:
                 "items": results,
                 "total": len(results),
                 "keyword": cleaned_kw,
-                "status": status,
                 "empty_message": empty_message,
             }
             cache_set(self.db_path, cache_key, payload, ttl=20.0)
@@ -530,7 +517,7 @@ class QuestionService:
             if own_conn:
                 active_conn.close()
 
-    def get_user_activity(self, user_id: int) -> dict[str, list[dict[str, Any]]]:
+    def get_user_activity(self, user_id: int) -> dict[str, Any]:
         conn = get_connection(self.db_path)
         try:
             question_rows = conn.execute(
@@ -572,7 +559,39 @@ class QuestionService:
                 """,
                 (user_id,),
             ).fetchall()
+            achievement_user = conn.execute(
+                "SELECT role FROM users WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            achievement_stats = conn.execute(
+                """
+                SELECT COUNT(DISTINCT a.answer_id) AS answer_count,
+                       COALESCE(AVG(v.rating), 0) AS average_rating
+                FROM answers a
+                LEFT JOIN votes v ON v.answer_id = a.answer_id
+                WHERE a.user_id = ? AND a.is_hidden = 0
+                """,
+                (user_id,),
+            ).fetchone()
+            answer_count = int(achievement_stats["answer_count"] or 0)
+            average_rating = round(float(achievement_stats["average_rating"] or 0), 1)
+            achievement = None
+            if (
+                achievement_user
+                and achievement_user["role"] == "mahasiswa"
+                and answer_count >= 5
+                and average_rating >= 4.5
+            ):
+                achievement = {
+                    "name": "Kontributor Jawaban Berbintang",
+                    "description": f"{answer_count} jawaban · rata-rata rating {average_rating:.1f}",
+                }
             return {
+                "achievement": achievement,
+                "achievement_stats": {
+                    "answer_count": answer_count,
+                    "average_rating": average_rating,
+                },
                 "questions": [
                     {
                         "question_id": row["question_id"],

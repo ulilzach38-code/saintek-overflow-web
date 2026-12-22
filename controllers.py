@@ -18,7 +18,7 @@ from services import (
 
 
 class SearchController:
-    """Handles Full-Text Search & Status Filter requests (FR-04, FR-05, FR-08)."""
+    """Handles Full-Text Search requests (FR-04, FR-08)."""
 
     def __init__(self, db_path: str = DB_PATH):
         self.pencarian_service = PencarianService(db_path)
@@ -29,7 +29,6 @@ class SearchController:
         conn: UnifiedConnection | None = None,
     ) -> dict[str, Any]:
         keyword = (query_params.get("keyword") or [""])[0]
-        status = (query_params.get("status") or ["All"])[0]
         raw_cat = (query_params.get("category_id") or [""])[0]
         is_search_action = (query_params.get("search_action") or ["0"])[0] == "1"
 
@@ -42,7 +41,6 @@ class SearchController:
 
         return self.pencarian_service.execute_search(
             keyword=keyword,
-            status=status,
             category_id=category_id,
             is_search_action=is_search_action,
             conn=conn,
@@ -91,7 +89,7 @@ class QuestionController:
     def detail(self, question_id: int, user: dict[str, Any] | None) -> dict[str, Any]:
         return self.question_service.get_question_detail(question_id, current_user=user)
 
-    def profile_activity(self, user: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    def profile_activity(self, user: dict[str, Any]) -> dict[str, Any]:
         return self.question_service.get_user_activity(int(user["user_id"]))
 
     def delete_question(self, question_id: int, user: dict[str, Any]) -> dict[str, str]:

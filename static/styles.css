@@ -275,7 +275,7 @@ body {
 
 .forum-layout {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr) 265px;
+  grid-template-columns: minmax(0, 1fr) 265px;
   gap: 1.25rem;
   align-items: start;
 }
@@ -899,6 +899,49 @@ body.dark .rating-avg-badge {
   margin: 0;
 }
 
+.profile-achievement {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #e8b94a;
+  border-radius: 999px;
+  background: #fff8dc;
+  color: #75520a;
+}
+
+.profile-achievement.hidden {
+  display: none;
+}
+
+.profile-achievement span:last-child {
+  display: grid;
+  line-height: 1.15;
+}
+
+.profile-achievement small {
+  margin-top: 0.2rem;
+  color: #82631f;
+}
+
+.achievement-medal {
+  width: 3.25rem;
+  height: 3.25rem;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(168, 117, 12, 0.25));
+}
+
+body.dark .profile-achievement {
+  background: #3a3018;
+  color: #f6d98a;
+}
+
+body.dark .profile-achievement small {
+  color: #dec985;
+}
+
 .badge-profile {
   display: inline-block;
   padding: 0.15rem 0.55rem;
@@ -1425,7 +1468,7 @@ body.dark .rating-avg-badge {
 /* Responsive */
 @media (max-width: 1080px) {
   .forum-layout {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-activity-grid {
     grid-template-columns: 1fr 1fr;
@@ -1446,21 +1489,6 @@ body.dark .rating-avg-badge {
   .profile-header {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .mobile-filter-toggle {
-    display: flex;
-  }
-  .sidebar-filters-body {
-    display: none;
-    margin-top: 0.65rem;
-  }
-  .sidebar-filters-body.is-open {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-  }
-  .sidebar-card {
-    margin-bottom: 0;
   }
   .search-bar {
     order: 3;

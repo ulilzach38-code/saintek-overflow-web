@@ -54,6 +54,13 @@ class SaintekOverflowTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 self.auth.login({"identifier": username, "password": "tutor123"})
 
+        nafisyatul = self.auth.login({"identifier": "nafisyatul.az", "password": "mahasiswa123"})["user"]
+        activity = self.questions.profile_activity(nafisyatul)
+        self.assertIsNotNone(activity["achievement"])
+        self.assertEqual(activity["achievement"]["name"], "Kontributor Jawaban Berbintang")
+        self.assertGreaterEqual(activity["achievement_stats"]["answer_count"], 5)
+        self.assertGreaterEqual(activity["achievement_stats"]["average_rating"], 4.5)
+
         dosen = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
         self.assertEqual(dosen["role"], "dosen")
         with self.assertRaises(ValidationError):
@@ -241,7 +248,7 @@ class SaintekOverflowTests(unittest.TestCase):
             [item["answer_id"] for item in self.questions.profile_activity(tutor)["answers"]],
         )
 
-    def test_fr04_fr05_fr08_search_and_filter(self):
+    def test_fr04_fr08_search(self):
         # FR-08: Reject empty or < 3 chars search action
         with self.assertRaises(ValidationError) as ctx:
             self.search.request_search({"keyword": ["ab"], "search_action": ["1"]})
@@ -257,12 +264,6 @@ class SaintekOverflowTests(unittest.TestCase):
         empty = self.search.request_search({"keyword": ["kuantumrelativitasxyz"], "search_action": ["1"]})
         self.assertEqual(empty["total"], 0)
         self.assertIn("tidak ditemukan", empty["empty_message"].lower())
-
-        # FR-05: Status Filter
-        open_res = self.search.request_search({"status": ["Open"]})
-        self.assertGreaterEqual(open_res["total"], 1)
-        for item in open_res["items"]:
-            self.assertEqual(item["status"], "Open")
 
     def test_fr09_fr10_admin_users_and_moderation(self):
         admin_user = self.auth.login({"identifier": "admin.saintek", "password": "admin123"})["user"]

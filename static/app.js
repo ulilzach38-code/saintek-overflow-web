@@ -7,7 +7,6 @@ const state = {
   user: null,
   stats: null,
   keyword: "",
-  status: "All",
   questions: [],
   activeQuestion: null,
   detailReturnView: "forum",
@@ -246,10 +245,6 @@ const FST_PRODI_LIST = [
 function applyStats(stats) {
   if (!stats) return;
   state.stats = stats;
-  document.getElementById("count-all").textContent = stats.total_questions;
-  document.getElementById("count-open").textContent = stats.open_count;
-  document.getElementById("count-answered").textContent = stats.answered_count;
-  document.getElementById("count-resolved").textContent = stats.resolved_count;
 }
 
 function renderNotificationsList(items) {
@@ -275,23 +270,6 @@ function renderNotificationsList(items) {
   }
 }
 
-function closeMobileFiltersIfOpen() {
-  const body = document.getElementById("sidebar-filters-body");
-  const toggle = document.getElementById("mobile-filter-toggle");
-  const chevron = document.getElementById("mobile-filter-chevron");
-  if (body && body.classList.contains("is-open")) {
-    body.classList.remove("is-open");
-    if (toggle) toggle.setAttribute("aria-expanded", "false");
-    if (chevron) chevron.textContent = "▾";
-  }
-}
-
-function updateMobileFilterLabel() {
-  const label = document.getElementById("mobile-filter-label");
-  if (!label) return;
-  label.textContent = `Filter: ${state.status}`;
-}
-
 // --- Initialization ---
 async function init() {
   initTheme();
@@ -304,7 +282,6 @@ async function init() {
     applyStats(boot.stats);
     state.questions = boot.questions?.items || [];
     renderQuestionList(boot.questions?.empty_message);
-    updateMobileFilterLabel();
   } catch {
     await Promise.all([loadCurrentUser(), loadStats()]);
     await loadQuestions(false);
@@ -394,39 +371,6 @@ function bindGlobalEvents() {
     await loadQuestions(true);
   });
 
-  // Collapsible Filter Status & Kategori (mobile drawer + individual card toggles)
-  const mobileToggle = document.getElementById("mobile-filter-toggle");
-  const mobileFiltersBody = document.getElementById("sidebar-filters-body");
-  const mobileChevron = document.getElementById("mobile-filter-chevron");
-  if (mobileToggle && mobileFiltersBody) {
-    mobileToggle.addEventListener("click", () => {
-      const open = mobileFiltersBody.classList.toggle("is-open");
-      mobileToggle.setAttribute("aria-expanded", String(open));
-      if (mobileChevron) mobileChevron.textContent = open ? "▴" : "▾";
-    });
-  }
-
-  document.querySelectorAll(".collapsible-header").forEach((hdr) => {
-    hdr.addEventListener("click", () => {
-      const card = hdr.closest(".collapsible-card");
-      if (!card) return;
-      const collapsed = card.classList.toggle("is-collapsed");
-      hdr.setAttribute("aria-expanded", String(!collapsed));
-    });
-  });
-
-  // Status filter buttons (left sidebar + mobile tabs)
-  document.querySelectorAll("#status-nav .nav-pill, #status-tabs-mobile .chip").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      state.status = btn.dataset.status;
-      syncStatusUI();
-      updateMobileFilterLabel();
-      closeMobileFiltersIfOpen();
-      switchView("forum");
-      await loadQuestions(false);
-    });
-  });
-
   // Ask question button
   document.getElementById("ask-btn").addEventListener("click", () => {
     if (!state.user) {
@@ -487,11 +431,9 @@ function bindGlobalEvents() {
 
 function resetToForum() {
   state.keyword = "";
-  state.status = "All";
   document.getElementById("search-input").value = "";
   document.getElementById("clear-search-btn").classList.add("hidden");
   hideSearchFeedback();
-  syncStatusUI();
   switchView("forum");
   loadQuestions(false);
 }
@@ -617,6 +559,20 @@ function renderProfilePage(activity) {
   document.getElementById("profile-name").textContent = state.user.full_name;
   document.getElementById("profile-identity").textContent =
     `@${state.user.username} · ${roleLabel(state.user.role)}`;
+  const achievementEl = document.getElementById("profile-achievement");
+  if (activity.achievement) {
+    achievementEl.innerHTML = `
+      <img class="achievement-medal" src="/static/contributor-badge.svg" alt="Lencana Kontributor Jawaban Berbintang" />
+      <span>
+        <strong>${escapeHtml(activity.achievement.name)}</strong>
+        <small>${escapeHtml(activity.achievement.description)}</small>
+      </span>
+    `;
+    achievementEl.classList.remove("hidden");
+  } else {
+    achievementEl.innerHTML = "";
+    achievementEl.classList.add("hidden");
+  }
 
   const questionList = document.getElementById("profile-questions");
   questionList.innerHTML = activity.questions.length
@@ -917,16 +873,10 @@ function openAuthModal(defaultTab = "login") {
   });
 }
 
-// --- Forum Feed & Search (FR-04, FR-05, FR-08) ---
+// --- Forum Feed & Search (FR-04, FR-08) ---
 async function loadStats() {
   const stats = await apiFetch("/api/stats");
   applyStats(stats);
-}
-
-function syncStatusUI() {
-  document.querySelectorAll("#status-nav .nav-pill, #status-tabs-mobile .chip").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.status === state.status);
-  });
 }
 
 function showSearchFeedback(msg, type = "warning") {
@@ -956,7 +906,6 @@ async function loadQuestions(isSearchAction = false) {
 
   const params = new URLSearchParams();
   if (state.keyword) params.set("keyword", state.keyword);
-  params.set("status", state.status);
   if (isSearchAction) params.set("search_action", "1");
 
   try {

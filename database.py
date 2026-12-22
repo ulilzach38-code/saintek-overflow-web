@@ -756,6 +756,69 @@ def seed_data(conn: UnifiedConnection) -> None:
             "iklan,jasa",
             "Open", 0, 0, 4, ts(2)
         ),
+        (
+            1, 6,
+            "Bagaimana memilih struktur komponen pada aplikasi web berbasis Flask?",
+            "Saya merancang aplikasi Flask dan bingung membagi route, logika bisnis, serta akses database agar kode tidak terlalu bercampur.",
+            "flask,web,rpl,arsitektur",
+            "Answered", 0, 0, 8, ts(1)
+        ),
+        (
+            1, 1,
+            "Bagaimana menyusun use case dan activity diagram yang konsisten?",
+            "Use case yang saya buat berbeda urutan langkahnya dengan activity diagram. Bagaimana memastikan aktor, tujuan, dan alur alternatif tetap konsisten?",
+            "uml,rpl,use case,activity diagram",
+            "Answered", 0, 0, 7, ts(1)
+        ),
+        (
+            1, 3,
+            "Kapan indeks database perlu ditambahkan pada tabel dengan data besar?",
+            "Saya memiliki tabel dengan banyak data dan query lambat pada kolom WHERE dan JOIN. Kapan indeks layak ditambahkan dan apa dampaknya pada penulisan data?",
+            "database,indeks,query,normalisasi",
+            "Answered", 0, 0, 9, ts(1)
+        ),
+        (
+            1, 2,
+            "Strategi optimasi mana yang efektif untuk array hampir terurut pada QuickSort?",
+            "QuickSort pada array hampir terurut kadang menghasilkan partisi timpang. Strategi pemilihan pivot dan optimasi apa yang dapat digunakan?",
+            "algoritma,quicksort,pivot",
+            "Answered", 0, 0, 6, ts(1)
+        ),
+        (
+            1, 5,
+            "Kapan TCP lebih tepat digunakan dibanding UDP?",
+            "Saya membandingkan TCP dan UDP untuk aplikasi transfer file dan streaming. Dalam kondisi apa TCP menjadi pilihan yang lebih tepat?",
+            "jaringan,tcp,udp",
+            "Answered", 0, 0, 5, ts(1)
+        ),
+        (
+            1, 6,
+            "Apa perbedaan PUT dan PATCH pada REST API?",
+            "Saat membuat endpoint untuk memperbarui profil pengguna, kapan sebaiknya memakai PUT dan kapan memakai PATCH?",
+            "rest api,http,web",
+            "Answered", 0, 0, 8, ts(1)
+        ),
+        (
+            2, 3,
+            "Bagaimana menentukan bentuk normal yang tepat untuk sebuah tabel?",
+            "Saya menemui tabel dengan ketergantungan antar kolom yang berulang. Bagaimana cara menentukan apakah tabel sudah memenuhi 1NF, 2NF, atau 3NF?",
+            "database,normalisasi,1nf,3nf",
+            "Answered", 0, 0, 7, ts(1)
+        ),
+        (
+            1, 1,
+            "Kapan sequence diagram diperlukan dalam perancangan sistem?",
+            "Saya sedang menyusun rancangan sistem dan belum yakin kapan sequence diagram memberi informasi yang tidak cukup dijelaskan use case atau activity diagram.",
+            "uml,sequence diagram,rpl",
+            "Answered", 0, 0, 6, ts(1)
+        ),
+        (
+            2, 2,
+            "Apa perbedaan hashing dan encryption pada penyimpanan password?",
+            "Dalam menyimpan password akun, kapan hashing digunakan dan apa bedanya dari encryption? Apakah password perlu didekripsi kembali?",
+            "algoritma,keamanan,password,hashing",
+            "Answered", 0, 0, 10, ts(1)
+        ),
     ]
     conn.executemany(
         """
@@ -786,6 +849,15 @@ def seed_data(conn: UnifiedConnection) -> None:
             "Sangat disarankan menjadikan VOTE sebagai entitas terpisah dengan relasi 1:N dari USER dan 1:N dari ANSWER. Alasannya karena kita perlu menyimpan atribut tambahan pada relasi tersebut seperti vote_type (upvote/downvote) dan created_at, serta menjaga integritas 1 user hanya memberi 1 vote per jawaban.",
             3, 0, 0, 0, ts(25)
         ),
+        (7, 3, "Arsitektur Flask dapat dipisahkan menjadi route/controller untuk HTTP, service untuk aturan bisnis, dan repository/database untuk akses data. Pemisahan ini membuat fitur lebih mudah diuji, dipelihara, dan dikembangkan.", 0, 0, 0, 0, ts(1)),
+        (8, 3, "Use case dan activity diagram sebaiknya disusun dari proses yang sama. Pastikan aktor dan tujuan use case dipakai sebagai konteks, sedangkan langkah, percabangan, dan alur alternatif activity diagram menjelaskan urutan aktivitas secara lebih rinci.", 0, 0, 0, 0, ts(1)),
+        (9, 3, "Indeks perlu dipertimbangkan pada kolom yang sering digunakan WHERE, JOIN, atau ORDER BY dan memiliki tingkat selektivitas yang membantu. Sebelum menambah indeks, periksa query plan, ukuran tabel, dan dampaknya terhadap biaya penulisan.", 0, 0, 0, 0, ts(1)),
+        (10, 3, "Untuk array hampir terurut, median-of-three atau random pivot dapat mengurangi risiko partisi sangat timpang. Pada partisi kecil, insertion sort juga dapat digunakan sebagai optimasi tambahan, tetapi algoritma hibrida dan analisis kasus tetap perlu dipertimbangkan.", 0, 0, 0, 0, ts(1)),
+        (11, 3, "TCP lebih tepat ketika integritas, urutan, dan penerimaan lengkap data prioritas, seperti transfer file. UDP lebih tepat ketika latensi atau respons waktu nyata lebih penting daripada kehilangan sebagian kecil paket, seperti beberapa aplikasi streaming atau game.", 0, 0, 0, 0, ts(1)),
+        (12, 3, "PUT digunakan untuk mengganti representasi resource secara utuh, sedangkan PATCH digunakan untuk mengubah sebagian field. Untuk memperbarui profil, PATCH sering lebih fleksibel jika klien hanya mengirim field yang berubah, sementara PUT memerlukan representasi lengkap sesuai kontrak API.", 0, 0, 0, 0, ts(1)),
+        (13, 3, "Periksa ketergantungan fungsional dan atribut berulang. 1NF menuntut nilai atomik, 2NF menghapus ketergantungan parsial pada kunci komposit, dan 3NF menghapus ketergantungan transitif. Normalisasi harus tetap mempertimbangkan kebutuhan query dan performa.", 0, 0, 0, 0, ts(1)),
+        (14, 3, "Sequence diagram bermanfaat ketika urutan pengiriman pesan antar objek atau komponen perlu dijelaskan secara kronologis, terutama untuk skenario yang melibatkan beberapa boundary, controller, service, atau entitas.", 0, 0, 0, 0, ts(1)),
+        (15, 3, "Hashing password bersifat satu arah dan setiap verifikasi dilakukan dengan membandingkan hasil hash setelah diberi salt. Encryption bersifat reversible dan memerlukan pengelolaan kunci; untuk password autentikasi sebaiknya memakai hashing kuat, bukan encryption.", 0, 0, 0, 0, ts(1)),
     ]
     conn.executemany(
         """

@@ -89,45 +89,6 @@
     <main class="main-container">
       <!-- Forum View -->
       <section id="forum-view" class="forum-layout">
-        <!-- Left Sidebar -->
-        <aside class="sidebar-left">
-          <button type="button" id="mobile-filter-toggle" class="btn btn-outline btn-sm mobile-filter-toggle" aria-expanded="false">
-            <span id="mobile-filter-label">Filter Status</span>
-            <span id="mobile-filter-chevron">▾</span>
-          </button>
-
-          <div id="sidebar-filters-body" class="sidebar-filters-body">
-            <div class="card sidebar-card collapsible-card">
-              <button type="button" class="collapsible-header" data-collapse-target="status-nav" aria-expanded="true">
-                <span class="sidebar-section-title" style="margin-bottom:0;">Filter Status</span>
-                <span class="collapse-arrow">▾</span>
-              </button>
-              <nav class="filter-nav collapsible-content" id="status-nav">
-                <button class="nav-pill active" data-status="All">
-                  <span>Semua Pertanyaan</span>
-                  <span class="pill-count" id="count-all">0</span>
-                </button>
-                <button class="nav-pill" data-status="Open">
-                  <span class="dot dot-open"></span>
-                  <span>Open (Belum Dijawab)</span>
-                  <span class="pill-count" id="count-open">0</span>
-                </button>
-                <button class="nav-pill" data-status="Answered">
-                  <span class="dot dot-answered"></span>
-                  <span>Answered (Dijawab)</span>
-                  <span class="pill-count" id="count-answered">0</span>
-                </button>
-                <button class="nav-pill" data-status="Resolved">
-                  <span class="dot dot-resolved"></span>
-                  <span>Resolved (Selesai)</span>
-                  <span class="pill-count" id="count-resolved">0</span>
-                </button>
-              </nav>
-            </div>
-
-          </div>
-        </aside>
-
         <!-- Center Content -->
         <div class="content-center" id="center-feed">
           <!-- Search / List Header -->
@@ -142,12 +103,6 @@
           <div id="search-feedback" class="alert hidden"></div>
 
           <div class="feed-toolbar">
-            <div class="status-tabs" id="status-tabs-mobile">
-              <button class="chip active" data-status="All">All</button>
-              <button class="chip" data-status="Open">Open</button>
-              <button class="chip" data-status="Answered">Answered</button>
-              <button class="chip" data-status="Resolved">Resolved</button>
-            </div>
             <div class="active-filters" id="active-filters"></div>
           </div>
 
@@ -179,6 +134,7 @@
             <span class="badge badge-profile">Profil Pengguna</span>
             <h2 id="profile-name"></h2>
             <p id="profile-identity" class="muted-sm"></p>
+            <div id="profile-achievement" class="profile-achievement hidden"></div>
           </div>
           <button type="button" id="profile-back-btn" class="btn btn-outline btn-sm">&larr; Kembali ke Forum</button>
         </div>
