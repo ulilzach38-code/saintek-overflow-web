@@ -365,7 +365,7 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -476,7 +476,7 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -565,50 +565,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 
 def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
-    """Apply compatible role and optional-column migrations to existing databases."""
-    if conn.is_postgres:
-        conn.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check")
-        conn.execute(
-            "ALTER TABLE users ADD CONSTRAINT users_role_check "
-            "CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin'))"
-        )
-    else:
-        users_schema = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
-        ).fetchone()["sql"]
-        if "'dosen'" not in users_schema:
-            conn.execute("PRAGMA foreign_keys = OFF")
-            try:
-                conn.executescript(
-                    """
-                    BEGIN IMMEDIATE;
-                    CREATE TABLE users_migrated (
-                        user_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        username TEXT NOT NULL UNIQUE,
-                        full_name TEXT NOT NULL,
-                        nim TEXT UNIQUE,
-                        prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
-                        email TEXT NOT NULL UNIQUE,
-                        password TEXT NOT NULL,
-                        role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
-                        account_status TEXT NOT NULL DEFAULT 'active'
-                            CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
-                        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-                    );
-                    INSERT INTO users_migrated
-                    SELECT user_id, username, full_name, nim, prodi, email, password, role, account_status, created_at
-                    FROM users;
-                    DROP TABLE users;
-                    ALTER TABLE users_migrated RENAME TO users;
-                    COMMIT;
-                    """
-                )
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                conn.execute("PRAGMA foreign_keys = ON")
-
+    """Safely add new optional columns to existing SQLite or Supabase tables."""
     for table_name in ("questions", "answers"):
         if conn.is_postgres:
             conn.execute(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS image_url TEXT")
@@ -660,15 +617,28 @@ def _is_pg_schema_ready(conn: UnifiedConnection) -> bool:
         return False
 
 
+def _ensure_performance_indexes(conn: UnifiedConnection) -> None:
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_answers_question_hidden ON answers (question_id, is_hidden)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_votes_answer_id ON votes (answer_id)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_questions_visibility_created "
+        "ON questions (is_hidden, created_at DESC, question_id DESC)"
+    )
+
+
 def init_db(db_path: str = DB_PATH) -> None:
     conn = get_connection(db_path)
     try:
+        if not conn.is_postgres:
+            conn.execute("PRAGMA journal_mode = WAL")
         if conn.is_postgres and _is_pg_schema_ready(conn):
-            _ensure_schema_migrations(conn)
-            conn.commit()
+            _ensure_performance_indexes(conn)
             return
         conn.executescript(POSTGRES_SCHEMA if conn.is_postgres else SQLITE_SCHEMA)
         _ensure_schema_migrations(conn)
+        _ensure_performance_indexes(conn)
         conn.commit()
         seed_data(conn)
     finally:
@@ -688,9 +658,9 @@ def seed_data(conn: UnifiedConnection) -> None:
     users = [
         ("ulil.ahmad", "Ulil Amrizach Ahmad", "1251420130", "Teknik Informatika", "ulil@saintek.uinjkt.ac.id", hash_password("mahasiswa123"), "mahasiswa", "active", ts(120)),
         ("zahra.ayudi", "Zahratunnida Ayudi", "1251420032", "Teknik Informatika", "zahra@saintek.uinjkt.ac.id", hash_password("mahasiswa123"), "mahasiswa", "active", ts(115)),
-        ("nafisyatul.az", "Nafisyatul Nur Azahra", "1251420001", "Teknik Informatika", "nafisyatul@saintek.uinjkt.ac.id", hash_password("mahasiswa123"), "mahasiswa", "active", ts(110)),
-        ("hanif.ihsan", "Muhammad Hanif Ihsanullah", "1251420074", "Teknik Informatika", "hanif@saintek.uinjkt.ac.id", hash_password("mahasiswa123"), "mahasiswa", "active", ts(105)),
-        ("dewi.khairani", "Dr. Dewi Khairani, M.Sc.", "NIP19850101", "Teknik Informatika", "dewi.khairani@uinjkt.ac.id", hash_password("dosen123"), "dosen", "active", ts(100)),
+        ("nafisyatul.az", "Nafisyatul Nur Azahra", "1251420001", "Teknik Informatika", "nafisyatul@saintek.uinjkt.ac.id", hash_password("tutor123"), "tutor", "active", ts(110)),
+        ("hanif.ihsan", "Muhammad Hanif Ihsanullah", "1251420074", "Teknik Informatika", "hanif@saintek.uinjkt.ac.id", hash_password("tutor123"), "tutor", "active", ts(105)),
+        ("dewi.khairani", "Dr. Dewi Khairani, M.Sc.", "NIP19850101", "Teknik Informatika", "dewi.khairani@uinjkt.ac.id", hash_password("tutor123"), "tutor", "active", ts(100)),
         ("admin.saintek", "Administrator Saintek", "ADM001", "Fakultas Sains & Teknologi", "admin@saintek.uinjkt.ac.id", hash_password("admin123"), "admin", "active", ts(130)),
         ("budi.nonaktif", "Budi Santoso", "1251420199", "Sistem Informasi", "budi@saintek.uinjkt.ac.id", hash_password("mahasiswa123"), "mahasiswa", "suspended", ts(90)),
     ]
