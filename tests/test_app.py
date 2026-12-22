@@ -99,6 +99,11 @@ class SaintekOverflowTests(unittest.TestCase):
         foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
         conn.close()
         self.assertEqual(role, "dosen")
+        conn.execute("UPDATE users SET role = 'mahasiswa' WHERE username = 'old.user'")
+        conn.commit()
+        self.assertEqual(conn.execute("SELECT role FROM users WHERE username = 'old.user'").fetchone()[0], "mahasiswa")
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE users SET role = 'tutor' WHERE username = 'old.user'")
         self.assertEqual(foreign_key_violations, [])
 
     def test_fr02_fr03_fr06_fr07_question_answer_vote_lifecycle(self):
@@ -206,6 +211,8 @@ class SaintekOverflowTests(unittest.TestCase):
 
         tutor_activity = self.questions.profile_activity(tutor)
         self.assertIn(aid, [item["answer_id"] for item in tutor_activity["answers"]])
+        self.assertIn("achievement", tutor_activity)
+        self.assertFalse(tutor_activity["achievement"]["has_tutor_badge"])
 
         # Mark Resolved
         resolved = self.questions.resolve(qid, tutor, {"answer_id": aid})
