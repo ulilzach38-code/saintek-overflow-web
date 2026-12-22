@@ -25,6 +25,11 @@ _STATIC_CACHE_LOCK = threading.Lock()
 _STATIC_CACHE: dict[str, tuple[int, int, str, bytes, bytes, str]] = {}
 
 
+def _session_cookie(token: str, max_age: int) -> str:
+    secure = "; Secure" if os.environ.get("COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes") else ""
+    return f"{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+
+
 def _get_static_asset(full_path: str, mime_type: str) -> tuple[bytes, bytes, str]:
     st = os.stat(full_path)
     mtime_ns = int(st.st_mtime_ns)
@@ -209,11 +214,6 @@ def create_handler(db_path: str = DB_PATH):
                     self._send_json(200, {"user": user})
                     return
 
-                if path == "/api/profile/activity":
-                    user = self._require_user()
-                    self._send_json(200, question_ctrl.profile_activity(user))
-                    return
-
                 if path == "/api/notifications":
                     user = self._require_user()
                     self._send_json(200, {"items": auth_ctrl.notifications(user)})
@@ -268,19 +268,19 @@ def create_handler(db_path: str = DB_PATH):
 
                 if path == "/api/auth/login":
                     res = auth_ctrl.login(body)
-                    cookie_val = f"{COOKIE_NAME}={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                    cookie_val = _session_cookie(res["token"], 604800)
                     self._send_json(200, res, {"Set-Cookie": cookie_val})
                     return
 
                 if path == "/api/auth/register":
                     res = auth_ctrl.register(body)
-                    cookie_val = f"{COOKIE_NAME}={res['token']}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                    cookie_val = _session_cookie(res["token"], 604800)
                     self._send_json(201, res, {"Set-Cookie": cookie_val})
                     return
 
                 if path == "/api/auth/logout":
                     res = auth_ctrl.logout(self._extract_token())
-                    cookie_val = f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+                    cookie_val = _session_cookie("", 0)
                     self._send_json(200, res, {"Set-Cookie": cookie_val})
                     return
 
@@ -360,27 +360,6 @@ def create_handler(db_path: str = DB_PATH):
             path = parsed.path
 
             try:
-                m_question = re.fullmatch(r"/api/questions/(\d+)", path)
-                if m_question:
-                    user = self._require_user()
-                    res = question_ctrl.delete_question(int(m_question.group(1)), user)
-                    self._send_json(200, res)
-                    return
-
-                m_answer_vote = re.fullmatch(r"/api/answers/(\d+)/vote", path)
-                if m_answer_vote:
-                    user = self._require_user()
-                    res = question_ctrl.cancel_rating(int(m_answer_vote.group(1)), user)
-                    self._send_json(200, res)
-                    return
-
-                m_answer = re.fullmatch(r"/api/answers/(\d+)", path)
-                if m_answer:
-                    user = self._require_user()
-                    res = question_ctrl.delete_answer(int(m_answer.group(1)), user)
-                    self._send_json(200, res)
-                    return
-
                 m_user = re.fullmatch(r"/api/admin/users/(\d+)", path)
                 if m_user:
                     user = self._require_user()
@@ -408,8 +387,9 @@ def create_server(host: str = "127.0.0.1", port: int = 8000, db_path: str = DB_P
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
-    server = create_server("127.0.0.1", port, DB_PATH)
-    print(f"Saintek Overflow berjalan di http://127.0.0.1:{port}")
+    host = os.environ.get("HOST", "127.0.0.1")
+    server = create_server(host, port, DB_PATH)
+    print(f"Saintek Overflow berjalan di {host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
