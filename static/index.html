@@ -136,6 +136,20 @@
               <h1>Diskusi &amp; Peer Tutoring Akademik</h1>
               <p>Temukan pembahasan materi kuliah, ajukan pertanyaan terstruktur, dan bantu rekan sebaya.</p>
             </div>
+            <div class="hero-stats">
+              <div class="stat-box">
+                <strong id="stat-questions">0</strong>
+                <span>Pertanyaan</span>
+              </div>
+              <div class="stat-box">
+                <strong id="stat-answers">0</strong>
+                <span>Jawaban</span>
+              </div>
+              <div class="stat-box">
+                <strong id="stat-tutors">0</strong>
+                <span>Peer Tutor</span>
+              </div>
+            </div>
           </div>
 
           <!-- Active Filter & Validation Banner -->
@@ -164,38 +178,12 @@
             <div class="sidebar-section-title">Panduan Tanya Jawab</div>
             <ul class="guide-list">
               <li>Gunakan fitur <strong>pencarian</strong> (min. 3 karakter) sebelum membuat pertanyaan baru.</li>
-              <li>Tulis judul yang spesifik, detail kendala, dan tag topik terkait.</li>
+              <li>Tulis judul spesifik, detail kendala, dan ketik nama mata kuliah terkait.</li>
               <li>Berikan <strong>Rating Bintang</strong> pada jawaban yang akurat dan membantu.</li>
               <li>Tandai <strong>Resolved</strong> jika pertanyaan sudah terselesaikan.</li>
             </ul>
           </div>
         </aside>
-      </section>
-
-      <!-- User Profile View -->
-      <section id="profile-view" class="profile-view hidden">
-        <div class="profile-header card">
-          <div>
-            <span class="badge badge-profile">Profil Pengguna</span>
-            <h2 id="profile-name"></h2>
-            <p id="profile-identity" class="muted-sm"></p>
-          </div>
-          <button type="button" id="profile-back-btn" class="btn btn-outline btn-sm">&larr; Kembali ke Forum</button>
-        </div>
-        <div class="profile-activity-grid">
-          <section class="card profile-activity-panel">
-            <h3>Riwayat Pertanyaan</h3>
-            <div id="profile-questions" class="profile-activity-list"></div>
-          </section>
-          <section class="card profile-activity-panel">
-            <h3>Rating yang Diberikan</h3>
-            <div id="profile-ratings" class="profile-activity-list"></div>
-          </section>
-          <section class="card profile-activity-panel">
-            <h3>Balasan yang Dikirim</h3>
-            <div id="profile-answers" class="profile-activity-list"></div>
-          </section>
-        </div>
       </section>
 
       <!-- Admin Dashboard View -->
@@ -227,7 +215,6 @@
                 <option value="all">Semua Role</option>
                 <option value="mahasiswa">Mahasiswa</option>
                 <option value="tutor">Peer Tutor</option>
-                <option value="dosen">Dosen</option>
                 <option value="admin">Admin</option>
               </select>
               <select id="admin-user-status">
