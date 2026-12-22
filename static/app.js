@@ -44,10 +44,18 @@ function formatDate(dateStr) {
 }
 
 function roleLabel(role) {
-  if (role === "tutor") return "Peer Tutor";
   if (role === "dosen") return "Dosen";
   if (role === "admin") return "Admin";
   return "Mahasiswa";
+}
+
+function renderAchievementBadge(achievement) {
+  if (!achievement) return "";
+  return `
+    <span class="achievement-badge" title="${escapeHtml(achievement.description)}">
+      <span class="achievement-icon" aria-hidden="true">🎖️</span>
+      <span>${escapeHtml(achievement.label)}</span>
+    </span>`;
 }
 
 function showToast(message, type = "info") {
@@ -504,6 +512,7 @@ function renderAuthArea() {
     <div class="user-menu" id="user-menu">
       <button type="button" id="user-menu-toggle" class="user-menu-toggle" aria-haspopup="true" aria-controls="user-menu-dropdown" aria-expanded="false">
         ${escapeHtml(state.user.username)}
+        ${state.user.achievement ? `<span class="achievement-header-badge" title="${escapeHtml(state.user.achievement.description)}" aria-label="${escapeHtml(state.user.achievement.label)}">🎖️ Kontributor</span>` : ""}
       </button>
       <div id="user-menu-dropdown" class="user-menu-dropdown hidden">
         <div class="user-menu-status">
@@ -551,6 +560,8 @@ async function openProfilePage() {
 
 async function refreshProfilePage() {
   const activity = await apiFetch("/api/profile/activity");
+  state.user.achievement = activity.achievement;
+  renderAuthArea();
   renderProfilePage(activity);
   switchView("profile");
 }
@@ -559,20 +570,9 @@ function renderProfilePage(activity) {
   document.getElementById("profile-name").textContent = state.user.full_name;
   document.getElementById("profile-identity").textContent =
     `@${state.user.username} · ${roleLabel(state.user.role)}`;
-  const achievementEl = document.getElementById("profile-achievement");
-  if (activity.achievement) {
-    achievementEl.innerHTML = `
-      <img class="achievement-medal" src="/static/contributor-badge.svg" alt="Lencana Kontributor Jawaban Berbintang" />
-      <span>
-        <strong>${escapeHtml(activity.achievement.name)}</strong>
-        <small>${escapeHtml(activity.achievement.description)}</small>
-      </span>
-    `;
-    achievementEl.classList.remove("hidden");
-  } else {
-    achievementEl.innerHTML = "";
-    achievementEl.classList.add("hidden");
-  }
+  document.getElementById("profile-achievement").innerHTML = activity.achievement
+    ? renderAchievementBadge(activity.achievement)
+    : "";
 
   const questionList = document.getElementById("profile-questions");
   questionList.innerHTML = activity.questions.length
@@ -766,7 +766,6 @@ function openAuthModal(defaultTab = "login") {
         <label for="reg-role">Peran (Role)</label>
         <select class="form-control" id="reg-role">
           <option value="mahasiswa">Mahasiswa</option>
-          <option value="tutor">Peer Tutor</option>
         </select>
       </div>
       <div class="form-group">
@@ -1073,7 +1072,7 @@ function renderQuestionDetail(q) {
     state.user &&
     q.status !== "Resolved" &&
     q.answers.length > 0 &&
-    (state.user.user_id === q.user_id || state.user.role === "tutor" || state.user.role === "admin");
+    (state.user.user_id === q.user_id || state.user.role === "dosen" || state.user.role === "admin");
 
   view.innerHTML = `
     <div class="detail-back">
@@ -1134,6 +1133,7 @@ function renderQuestionDetail(q) {
               <div class="q-card-top">
                 <span class="role-badge role-${escapeHtml(a.author_role)}">${roleLabel(a.author_role)}</span>
                 <strong>${escapeHtml(a.author_name)}</strong>
+                ${a.achievement ? renderAchievementBadge(a.achievement) : ""}
                 ${a.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
                 ${a.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
                 <span class="muted-xs" style="margin-left:auto;">${formatDate(a.created_at)}</span>
@@ -1174,7 +1174,7 @@ function renderQuestionDetail(q) {
           </div>`;
               })
               .join("")
-          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah Tutor atau Mahasiswa pertama yang membantu menjawab!</p></div>`
+          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah yang pertama membantu menjawab!</p></div>`
       }
     </div>
 
@@ -1505,7 +1505,6 @@ function openAdminUserModal(userObj) {
         <label>Role</label>
         <select class="form-control" id="au-role">
           <option value="mahasiswa" ${userObj?.role === "mahasiswa" ? "selected" : ""}>Mahasiswa</option>
-          <option value="tutor" ${userObj?.role === "tutor" ? "selected" : ""}>Peer Tutor</option>
           <option value="dosen" ${userObj?.role === "dosen" ? "selected" : ""}>Dosen</option>
           <option value="admin" ${userObj?.role === "admin" ? "selected" : ""}>Admin</option>
         </select>

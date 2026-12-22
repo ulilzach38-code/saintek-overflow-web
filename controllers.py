@@ -89,8 +89,11 @@ class QuestionController:
     def detail(self, question_id: int, user: dict[str, Any] | None) -> dict[str, Any]:
         return self.question_service.get_question_detail(question_id, current_user=user)
 
-    def profile_activity(self, user: dict[str, Any]) -> dict[str, Any]:
+    def profile_activity(self, user: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         return self.question_service.get_user_activity(int(user["user_id"]))
+
+    def achievement(self, user: dict[str, Any]) -> dict[str, Any] | None:
+        return self.question_service.get_achievement(int(user["user_id"]))
 
     def delete_question(self, question_id: int, user: dict[str, Any]) -> dict[str, str]:
         return self.question_service.delete_user_question(question_id, user)

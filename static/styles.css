@@ -617,7 +617,59 @@ mark.hl {
   text-transform: uppercase;
 }
 .role-mahasiswa { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
-.role-tutor { background: var(--primary-soft); color: var(--primary); }
+
+
+.achievement-wrap {
+  margin-top: 0.6rem;
+}
+
+.achievement-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  margin: 0.15rem 0;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid #d6a83d;
+  border-radius: 999px;
+  background: #fff7d6;
+  color: #75520a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.achievement-icon {
+  line-height: 1;
+}
+
+.achievement-header-icon {
+  margin-left: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.achievement-header-badge {
+  margin-left: 0.35rem;
+  padding: 0.12rem 0.42rem;
+  border: 1px solid #d6a83d;
+  border-radius: 999px;
+  background: #fff7d6;
+  color: #75520a;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+body.dark .achievement-header-badge {
+  background: #4a3811;
+  color: #ffe49a;
+  border-color: #b99032;
+}
+
+body.dark .achievement-badge {
+  background: #4a3811;
+  color: #ffe49a;
+  border-color: #b99032;
+}
 .role-dosen { background: var(--primary-soft); color: var(--primary); }
 .role-admin { background: var(--danger-soft); color: var(--danger); }
 
@@ -845,7 +897,6 @@ body.dark .rating-avg-badge {
 }
 
 .account-status-icon.role-mahasiswa { background: var(--text-muted); }
-.account-status-icon.role-tutor { background: var(--primary); }
 .account-status-icon.role-dosen { background: var(--primary); }
 .account-status-icon.role-admin { background: var(--danger); }
 
@@ -897,49 +948,6 @@ body.dark .rating-avg-badge {
 
 .profile-header p {
   margin: 0;
-}
-
-.profile-achievement {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  margin-top: 0.65rem;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid #e8b94a;
-  border-radius: 999px;
-  background: #fff8dc;
-  color: #75520a;
-}
-
-.profile-achievement.hidden {
-  display: none;
-}
-
-.profile-achievement span:last-child {
-  display: grid;
-  line-height: 1.15;
-}
-
-.profile-achievement small {
-  margin-top: 0.2rem;
-  color: #82631f;
-}
-
-.achievement-medal {
-  width: 3.25rem;
-  height: 3.25rem;
-  flex: 0 0 auto;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 5px rgba(168, 117, 12, 0.25));
-}
-
-body.dark .profile-achievement {
-  background: #3a3018;
-  color: #f6d98a;
-}
-
-body.dark .profile-achievement small {
-  color: #dec985;
 }
 
 .badge-profile {

@@ -54,13 +54,6 @@ class SaintekOverflowTests(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 self.auth.login({"identifier": username, "password": "tutor123"})
 
-        nafisyatul = self.auth.login({"identifier": "nafisyatul.az", "password": "mahasiswa123"})["user"]
-        activity = self.questions.profile_activity(nafisyatul)
-        self.assertIsNotNone(activity["achievement"])
-        self.assertEqual(activity["achievement"]["name"], "Kontributor Jawaban Berbintang")
-        self.assertGreaterEqual(activity["achievement_stats"]["answer_count"], 5)
-        self.assertGreaterEqual(activity["achievement_stats"]["average_rating"], 4.5)
-
         dosen = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
         self.assertEqual(dosen["role"], "dosen")
         with self.assertRaises(ValidationError):

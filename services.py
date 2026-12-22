@@ -131,7 +131,7 @@ class AuthService:
         password = payload.get("password") or ""
         role = (payload.get("role") or "mahasiswa").strip().lower()
 
-        if role not in ("mahasiswa", "tutor"):
+        if role not in ("mahasiswa", "dosen", "admin"):
             role = "mahasiswa"
 
         if not username or not full_name or not email or not password:
@@ -460,6 +460,53 @@ class QuestionService:
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
 
+    def get_achievement(self, user_id: int, conn: UnifiedConnection | None = None) -> dict[str, Any] | None:
+        own_conn = conn is None
+        active_conn = conn or get_connection(self.db_path)
+        try:
+            user_row = active_conn.execute(
+                "SELECT role FROM users WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if not user_row or user_row["role"] != "mahasiswa":
+                return None
+
+            answer_row = active_conn.execute(
+                "SELECT COUNT(*) AS answer_count FROM answers WHERE user_id = ? AND is_hidden = 0",
+                (user_id,),
+            ).fetchone()
+            answer_count = int(answer_row["answer_count"] or 0)
+
+            rating_row = active_conn.execute(
+                """
+                SELECT COALESCE(AVG(answer_rating), 0) AS average_rating
+                FROM (
+                    SELECT COALESCE(AVG(COALESCE(v.rating,
+                        CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS answer_rating
+                    FROM answers a
+                    LEFT JOIN votes v ON v.answer_id = a.answer_id
+                    WHERE a.user_id = ? AND a.is_hidden = 0
+                    GROUP BY a.answer_id
+                ) AS rated_answers
+                """,
+                (user_id,),
+            ).fetchone()
+            average_rating = round(float(rating_row["average_rating"] or 0), 1)
+
+            if answer_count < 10 or average_rating < 4.5:
+                return None
+
+            return {
+                "id": "top-answer-contributor",
+                "label": "Kontributor Jawaban Terbaik",
+                "description": f"{answer_count} jawaban dengan rata-rata rating {average_rating:.1f}",
+                "answer_count": answer_count,
+                "average_rating": average_rating,
+            }
+        finally:
+            if own_conn:
+                active_conn.close()
+
     def list_categories(self, conn: UnifiedConnection | None = None) -> list[dict[str, Any]]:
         cached = cache_get(self.db_path, "categories")
         if cached is not None:
@@ -500,7 +547,7 @@ class QuestionService:
                     (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Answered') AS answered_count,
                     (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Resolved') AS resolved_count,
                     (SELECT COUNT(*) FROM answers WHERE is_hidden = 0) AS total_answers,
-                    (SELECT COUNT(*) FROM users WHERE role = 'tutor' AND account_status = 'active') AS active_tutors
+                    (SELECT COUNT(*) FROM users WHERE role = 'dosen' AND account_status = 'active') AS active_tutors
                 """
             ).fetchone()
             res = {
@@ -517,7 +564,7 @@ class QuestionService:
             if own_conn:
                 active_conn.close()
 
-    def get_user_activity(self, user_id: int) -> dict[str, Any]:
+    def get_user_activity(self, user_id: int) -> dict[str, list[dict[str, Any]]]:
         conn = get_connection(self.db_path)
         try:
             question_rows = conn.execute(
@@ -559,39 +606,8 @@ class QuestionService:
                 """,
                 (user_id,),
             ).fetchall()
-            achievement_user = conn.execute(
-                "SELECT role FROM users WHERE user_id = ?",
-                (user_id,),
-            ).fetchone()
-            achievement_stats = conn.execute(
-                """
-                SELECT COUNT(DISTINCT a.answer_id) AS answer_count,
-                       COALESCE(AVG(v.rating), 0) AS average_rating
-                FROM answers a
-                LEFT JOIN votes v ON v.answer_id = a.answer_id
-                WHERE a.user_id = ? AND a.is_hidden = 0
-                """,
-                (user_id,),
-            ).fetchone()
-            answer_count = int(achievement_stats["answer_count"] or 0)
-            average_rating = round(float(achievement_stats["average_rating"] or 0), 1)
-            achievement = None
-            if (
-                achievement_user
-                and achievement_user["role"] == "mahasiswa"
-                and answer_count >= 5
-                and average_rating >= 4.5
-            ):
-                achievement = {
-                    "name": "Kontributor Jawaban Berbintang",
-                    "description": f"{answer_count} jawaban · rata-rata rating {average_rating:.1f}",
-                }
             return {
-                "achievement": achievement,
-                "achievement_stats": {
-                    "answer_count": answer_count,
-                    "average_rating": average_rating,
-                },
+                "achievement": self.get_achievement(user_id, conn=conn),
                 "questions": [
                     {
                         "question_id": row["question_id"],
@@ -712,7 +728,7 @@ class QuestionService:
             conn.close()
 
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        if user["role"] not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if user["role"] not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Anda tidak memiliki izin mengajukan pertanyaan.", 403)
 
         title = (payload.get("title") or "").strip()
@@ -841,6 +857,7 @@ class QuestionService:
                 ad["avg_rating"] = round(float(ad.get("avg_rating") or 0), 1)
                 ad["rating_count"] = int(ad.get("rating_count") or 0)
                 ad["user_rating"] = int(ad["user_rating"]) if ad.get("user_rating") is not None else None
+                ad["achievement"] = self.get_achievement(int(ad["user_id"]), conn=conn)
                 answers.append(ad)
 
             question["answers"] = answers
@@ -910,8 +927,8 @@ class QuestionService:
             if not q_row:
                 raise ValidationError("Pertanyaan tidak ditemukan.", 404)
 
-            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "dosen", "admin"):
-                raise ValidationError("Hanya pemilik pertanyaan, Tutor, Dosen, atau Admin yang dapat menandai selesai.", 403)
+            if user["user_id"] != q_row["user_id"] and user["role"] not in ("dosen", "admin"):
+                raise ValidationError("Hanya pemilik pertanyaan, Dosen, atau Admin yang dapat menandai selesai.", 403)
 
             ans_count = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM answers WHERE question_id = ? AND is_hidden = 0",
@@ -1156,7 +1173,7 @@ class AdminService:
             raise ValidationError("Nama lengkap, username, dan email kampus wajib diisi.", 400)
         if "@" not in email or "." not in email.split("@")[-1]:
             raise ValidationError("Format email tidak valid.", 400)
-        if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if role not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Role pengguna tidak valid.", 400)
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
@@ -1207,7 +1224,7 @@ class AdminService:
                 raise ValidationError("Nama dan email wajib diisi.", 400)
             if "@" not in email or "." not in email.split("@")[-1]:
                 raise ValidationError("Format email tidak valid.", 400)
-            if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+            if role not in ("mahasiswa", "dosen", "admin"):
                 raise ValidationError("Role tidak valid.", 400)
             if account_status not in ("active", "nonaktif", "suspended", "deleted"):
                 raise ValidationError("Status akun tidak valid.", 400)
