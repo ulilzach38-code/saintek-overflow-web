@@ -210,8 +210,6 @@ def create_handler(db_path: str = DB_PATH):
                         questions = search_ctrl.request_search(query, conn=conn)
                     finally:
                         conn.close()
-                    if user:
-                        user["achievement"] = question_ctrl.achievement(user)
                     self._send_json(
                         200,
                         {
@@ -226,8 +224,6 @@ def create_handler(db_path: str = DB_PATH):
 
                 if path == "/api/auth/me":
                     user = auth_ctrl.current_user(self._extract_token())
-                    if user:
-                        user["achievement"] = question_ctrl.achievement(user)
                     self._send_json(200, {"user": user})
                     return
 

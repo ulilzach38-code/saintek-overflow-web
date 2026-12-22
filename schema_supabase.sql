@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('mahasiswa', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK (role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK (account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check
-    CHECK (role IN ('mahasiswa', 'dosen', 'admin'));
+    CHECK (role IN ('mahasiswa', 'tutor', 'dosen', 'admin'));
 
 CREATE TABLE IF NOT EXISTS categories (
     category_id SERIAL PRIMARY KEY,

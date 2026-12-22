@@ -50,9 +50,9 @@ Saintek Overflow mengelola diskusi dan tanya jawab materi perkuliahan dalam satu
 | :--- | :--- | :--- | :--- |
 | **Mahasiswa** | `ulil.ahmad` | `ulil@saintek.uinjkt.ac.id` | `mahasiswa123` |
 | **Mahasiswa** | `zahra.ayudi` | `zahra@saintek.uinjkt.ac.id` | `mahasiswa123` |
-| **Mahasiswa** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `mahasiswa123` |
-| **Mahasiswa** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `mahasiswa123` |
-| **Dosen** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `dosen123` |
+| **Peer Tutor** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `tutor123` |
+| **Peer Tutor** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `tutor123` |
+| **Peer Tutor** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `tutor123` |
 | **Admin** | `admin.saintek` | `admin@saintek.uinjkt.ac.id` | `admin123` |
 
 ## Teknologi & Struktur Aplikasi

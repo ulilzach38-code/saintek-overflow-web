@@ -7,6 +7,7 @@ const state = {
   user: null,
   stats: null,
   keyword: "",
+  status: "All",
   questions: [],
   activeQuestion: null,
   detailReturnView: "forum",
@@ -44,18 +45,10 @@ function formatDate(dateStr) {
 }
 
 function roleLabel(role) {
+  if (role === "tutor") return "Peer Tutor";
   if (role === "dosen") return "Dosen";
   if (role === "admin") return "Admin";
   return "Mahasiswa";
-}
-
-function renderAchievementBadge(achievement) {
-  if (!achievement) return "";
-  return `
-    <span class="achievement-badge" title="${escapeHtml(achievement.description)}">
-      <span class="achievement-icon" aria-hidden="true">🎖️</span>
-      <span>${escapeHtml(achievement.label)}</span>
-    </span>`;
 }
 
 function showToast(message, type = "info") {
@@ -253,6 +246,10 @@ const FST_PRODI_LIST = [
 function applyStats(stats) {
   if (!stats) return;
   state.stats = stats;
+  document.getElementById("count-all").textContent = stats.total_questions;
+  document.getElementById("count-open").textContent = stats.open_count;
+  document.getElementById("count-answered").textContent = stats.answered_count;
+  document.getElementById("count-resolved").textContent = stats.resolved_count;
 }
 
 function renderNotificationsList(items) {
@@ -278,6 +275,23 @@ function renderNotificationsList(items) {
   }
 }
 
+function closeMobileFiltersIfOpen() {
+  const body = document.getElementById("sidebar-filters-body");
+  const toggle = document.getElementById("mobile-filter-toggle");
+  const chevron = document.getElementById("mobile-filter-chevron");
+  if (body && body.classList.contains("is-open")) {
+    body.classList.remove("is-open");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    if (chevron) chevron.textContent = "▾";
+  }
+}
+
+function updateMobileFilterLabel() {
+  const label = document.getElementById("mobile-filter-label");
+  if (!label) return;
+  label.textContent = `Filter: ${state.status}`;
+}
+
 // --- Initialization ---
 async function init() {
   initTheme();
@@ -290,6 +304,7 @@ async function init() {
     applyStats(boot.stats);
     state.questions = boot.questions?.items || [];
     renderQuestionList(boot.questions?.empty_message);
+    updateMobileFilterLabel();
   } catch {
     await Promise.all([loadCurrentUser(), loadStats()]);
     await loadQuestions(false);
@@ -379,6 +394,39 @@ function bindGlobalEvents() {
     await loadQuestions(true);
   });
 
+  // Collapsible Filter Status & Kategori (mobile drawer + individual card toggles)
+  const mobileToggle = document.getElementById("mobile-filter-toggle");
+  const mobileFiltersBody = document.getElementById("sidebar-filters-body");
+  const mobileChevron = document.getElementById("mobile-filter-chevron");
+  if (mobileToggle && mobileFiltersBody) {
+    mobileToggle.addEventListener("click", () => {
+      const open = mobileFiltersBody.classList.toggle("is-open");
+      mobileToggle.setAttribute("aria-expanded", String(open));
+      if (mobileChevron) mobileChevron.textContent = open ? "▴" : "▾";
+    });
+  }
+
+  document.querySelectorAll(".collapsible-header").forEach((hdr) => {
+    hdr.addEventListener("click", () => {
+      const card = hdr.closest(".collapsible-card");
+      if (!card) return;
+      const collapsed = card.classList.toggle("is-collapsed");
+      hdr.setAttribute("aria-expanded", String(!collapsed));
+    });
+  });
+
+  // Status filter buttons (left sidebar + mobile tabs)
+  document.querySelectorAll("#status-nav .nav-pill, #status-tabs-mobile .chip").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.status = btn.dataset.status;
+      syncStatusUI();
+      updateMobileFilterLabel();
+      closeMobileFiltersIfOpen();
+      switchView("forum");
+      await loadQuestions(false);
+    });
+  });
+
   // Ask question button
   document.getElementById("ask-btn").addEventListener("click", () => {
     if (!state.user) {
@@ -439,9 +487,11 @@ function bindGlobalEvents() {
 
 function resetToForum() {
   state.keyword = "";
+  state.status = "All";
   document.getElementById("search-input").value = "";
   document.getElementById("clear-search-btn").classList.add("hidden");
   hideSearchFeedback();
+  syncStatusUI();
   switchView("forum");
   loadQuestions(false);
 }
@@ -512,7 +562,6 @@ function renderAuthArea() {
     <div class="user-menu" id="user-menu">
       <button type="button" id="user-menu-toggle" class="user-menu-toggle" aria-haspopup="true" aria-controls="user-menu-dropdown" aria-expanded="false">
         ${escapeHtml(state.user.username)}
-        ${state.user.achievement ? `<span class="achievement-header-badge" title="${escapeHtml(state.user.achievement.description)}" aria-label="${escapeHtml(state.user.achievement.label)}">🎖️ Kontributor</span>` : ""}
       </button>
       <div id="user-menu-dropdown" class="user-menu-dropdown hidden">
         <div class="user-menu-status">
@@ -560,8 +609,6 @@ async function openProfilePage() {
 
 async function refreshProfilePage() {
   const activity = await apiFetch("/api/profile/activity");
-  state.user.achievement = activity.achievement;
-  renderAuthArea();
   renderProfilePage(activity);
   switchView("profile");
 }
@@ -570,9 +617,6 @@ function renderProfilePage(activity) {
   document.getElementById("profile-name").textContent = state.user.full_name;
   document.getElementById("profile-identity").textContent =
     `@${state.user.username} · ${roleLabel(state.user.role)}`;
-  document.getElementById("profile-achievement").innerHTML = activity.achievement
-    ? renderAchievementBadge(activity.achievement)
-    : "";
 
   const questionList = document.getElementById("profile-questions");
   questionList.innerHTML = activity.questions.length
@@ -766,6 +810,7 @@ function openAuthModal(defaultTab = "login") {
         <label for="reg-role">Peran (Role)</label>
         <select class="form-control" id="reg-role">
           <option value="mahasiswa">Mahasiswa</option>
+          <option value="tutor">Peer Tutor</option>
         </select>
       </div>
       <div class="form-group">
@@ -872,10 +917,16 @@ function openAuthModal(defaultTab = "login") {
   });
 }
 
-// --- Forum Feed & Search (FR-04, FR-08) ---
+// --- Forum Feed & Search (FR-04, FR-05, FR-08) ---
 async function loadStats() {
   const stats = await apiFetch("/api/stats");
   applyStats(stats);
+}
+
+function syncStatusUI() {
+  document.querySelectorAll("#status-nav .nav-pill, #status-tabs-mobile .chip").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.status === state.status);
+  });
 }
 
 function showSearchFeedback(msg, type = "warning") {
@@ -905,6 +956,7 @@ async function loadQuestions(isSearchAction = false) {
 
   const params = new URLSearchParams();
   if (state.keyword) params.set("keyword", state.keyword);
+  params.set("status", state.status);
   if (isSearchAction) params.set("search_action", "1");
 
   try {
@@ -1072,7 +1124,7 @@ function renderQuestionDetail(q) {
     state.user &&
     q.status !== "Resolved" &&
     q.answers.length > 0 &&
-    (state.user.user_id === q.user_id || state.user.role === "dosen" || state.user.role === "admin");
+    (state.user.user_id === q.user_id || state.user.role === "tutor" || state.user.role === "admin");
 
   view.innerHTML = `
     <div class="detail-back">
@@ -1133,7 +1185,6 @@ function renderQuestionDetail(q) {
               <div class="q-card-top">
                 <span class="role-badge role-${escapeHtml(a.author_role)}">${roleLabel(a.author_role)}</span>
                 <strong>${escapeHtml(a.author_name)}</strong>
-                ${a.achievement ? renderAchievementBadge(a.achievement) : ""}
                 ${a.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
                 ${a.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
                 <span class="muted-xs" style="margin-left:auto;">${formatDate(a.created_at)}</span>
@@ -1174,7 +1225,7 @@ function renderQuestionDetail(q) {
           </div>`;
               })
               .join("")
-          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah yang pertama membantu menjawab!</p></div>`
+          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah Tutor atau Mahasiswa pertama yang membantu menjawab!</p></div>`
       }
     </div>
 
@@ -1505,6 +1556,7 @@ function openAdminUserModal(userObj) {
         <label>Role</label>
         <select class="form-control" id="au-role">
           <option value="mahasiswa" ${userObj?.role === "mahasiswa" ? "selected" : ""}>Mahasiswa</option>
+          <option value="tutor" ${userObj?.role === "tutor" ? "selected" : ""}>Peer Tutor</option>
           <option value="dosen" ${userObj?.role === "dosen" ? "selected" : ""}>Dosen</option>
           <option value="admin" ${userObj?.role === "admin" ? "selected" : ""}>Admin</option>
         </select>

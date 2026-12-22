@@ -365,7 +365,7 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -476,7 +476,7 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -567,17 +567,16 @@ CREATE TABLE IF NOT EXISTS notifications (
 def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
     """Apply compatible role and optional-column migrations to existing databases."""
     if conn.is_postgres:
-        conn.execute("UPDATE users SET role = 'mahasiswa' WHERE role = 'tutor'")
         conn.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check")
         conn.execute(
             "ALTER TABLE users ADD CONSTRAINT users_role_check "
-            "CHECK(role IN ('mahasiswa', 'dosen', 'admin'))"
+            "CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin'))"
         )
     else:
         users_schema = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
         ).fetchone()["sql"]
-        if "'dosen'" not in users_schema or "'tutor'" in users_schema:
+        if "'dosen'" not in users_schema:
             conn.execute("PRAGMA foreign_keys = OFF")
             try:
                 conn.executescript(
@@ -591,15 +590,13 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
                         prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
                         email TEXT NOT NULL UNIQUE,
                         password TEXT NOT NULL,
-                        role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'dosen', 'admin')),
+                        role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
                         account_status TEXT NOT NULL DEFAULT 'active'
                             CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
                         created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
                     );
                     INSERT INTO users_migrated
-                    SELECT user_id, username, full_name, nim, prodi, email, password,
-                           CASE WHEN role = 'tutor' THEN 'mahasiswa' ELSE role END,
-                           account_status, created_at
+                    SELECT user_id, username, full_name, nim, prodi, email, password, role, account_status, created_at
                     FROM users;
                     DROP TABLE users;
                     ALTER TABLE users_migrated RENAME TO users;
