@@ -248,10 +248,20 @@ const FST_PRODI_LIST = [
 function applyStats(stats) {
   if (!stats) return;
   state.stats = stats;
-  document.getElementById("count-all").textContent = stats.total_questions;
-  document.getElementById("count-open").textContent = stats.open_count;
-  document.getElementById("count-answered").textContent = stats.answered_count;
-  document.getElementById("count-resolved").textContent = stats.resolved_count;
+
+  // Statistik bersifat pelengkap: jangan hentikan pemuatan feed jika
+  // salah satu elemen statistik tidak tersedia di halaman.
+  const counters = {
+    "count-all": stats.total_questions,
+    "count-open": stats.open_count,
+    "count-answered": stats.answered_count,
+    "count-resolved": stats.resolved_count,
+  };
+
+  Object.entries(counters).forEach(([id, value]) => {
+    const element = document.getElementById(id);
+    if (element) element.textContent = String(value ?? 0);
+  });
 }
 
 function renderNotificationsList(items) {
@@ -281,16 +291,34 @@ function renderNotificationsList(items) {
 async function init() {
   initTheme();
   bindGlobalEvents();
+
   try {
     const boot = await apiFetch("/api/bootstrap");
     state.user = boot.user || null;
     renderAuthArea();
     if (state.user) renderNotificationsList(boot.notifications || []);
-    applyStats(boot.stats);
+
+    // Kegagalan memperbarui statistik tidak boleh menggagalkan feed.
+    try {
+      applyStats(boot.stats);
+    } catch (error) {
+      console.warn("Statistik gagal ditampilkan:", error);
+    }
+
     state.questions = boot.questions?.items || [];
     renderQuestionList(boot.questions?.empty_message);
-  } catch {
-    await Promise.all([loadCurrentUser(), loadStats()]);
+  } catch (error) {
+    console.warn("Bootstrap gagal, menggunakan pemuatan terpisah:", error);
+    try {
+      await loadCurrentUser();
+    } catch (userError) {
+      console.warn("Data pengguna gagal dimuat:", userError);
+    }
+    try {
+      await loadStats();
+    } catch (statsError) {
+      console.warn("Statistik gagal dimuat:", statsError);
+    }
     await loadQuestions(false);
   }
 }
