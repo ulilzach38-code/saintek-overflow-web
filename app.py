@@ -1,7 +1,7 @@
 """
 HTTP Server entry point for Saintek Overflow.
 Uses Python standard library ThreadingHTTPServer + sqlite3 (zero external dependencies).
-Also exports a top-level `handler` (BaseHTTPRequestHandler) for Vercel Python Functions.
+Also exports a top-level `class handler(BaseHTTPRequestHandler)` for Vercel Python Functions.
 """
 
 import gzip
@@ -414,8 +414,26 @@ def create_handler(db_path: str = DB_PATH):
     return SaintekRequestHandler
 
 
-# Top-level entrypoint for Vercel Python Functions
-handler = create_handler(DB_PATH)
+# Explicit top-level class entrypoint for Vercel Python Functions
+_VercelBaseHandler = create_handler(DB_PATH)
+
+
+class handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    address_string = _VercelBaseHandler.address_string
+    log_message = _VercelBaseHandler.log_message
+    _accepts_gzip = _VercelBaseHandler._accepts_gzip
+    _write_body = _VercelBaseHandler._write_body
+    _send_json = _VercelBaseHandler._send_json
+    _read_json_body = _VercelBaseHandler._read_json_body
+    _extract_token = _VercelBaseHandler._extract_token
+    _require_user = _VercelBaseHandler._require_user
+    _serve_static = _VercelBaseHandler._serve_static
+    _handle_error = _VercelBaseHandler._handle_error
+    do_GET = _VercelBaseHandler.do_GET
+    do_POST = _VercelBaseHandler.do_POST
+    do_PUT = _VercelBaseHandler.do_PUT
+    do_DELETE = _VercelBaseHandler.do_DELETE
 
 
 class SaintekHTTPServer(ThreadingHTTPServer):
