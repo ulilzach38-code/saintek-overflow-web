@@ -28,7 +28,7 @@ Aplikasi sudah berjalan di cloud dan dapat langsung digunakan tanpa instalasi lo
 Saintek Overflow mengelola diskusi dan tanya jawab materi perkuliahan dalam satu sistem terstruktur agar pembahasan akademik mudah ditemukan kembali dan tidak tertumpuk di grup percakapan. Pengguna terdiri dari tiga peran (*stakeholder*):
 
 - **Mahasiswa:** Mencari, mengajukan, dan menjawab pertanyaan serta memberikan *vote* pada jawaban.
-- **Peer Tutor:** Membantu mahasiswa memahami materi dengan memberikan jawaban dan penjelasan pada pertanyaan relevan.
+- **Dosen:** Membantu mahasiswa memahami materi dengan memberikan jawaban dan penjelasan pada pertanyaan relevan.
 - **Administrator:** Mengelola akun pengguna dan memoderasi pertanyaan/jawaban yang melanggar ketentuan platform.
 
 ## Cakupan Fitur Sesuai Dokumen RPL (`saintek-overflow-fr02`)
