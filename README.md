@@ -1,6 +1,6 @@
 # Saintek Overflow
 
-Platform web **peer tutoring dan tanya jawab akademik** bagi mahasiswa Program Studi Teknik Informatika, Fakultas Sains dan Teknologi, UIN Syarif Hidayatullah Jakarta. Proyek ini dikembangkan untuk memenuhi tugas mata kuliah **Rekayasa Perangkat Lunak** (Kelas 3A — Kelompok 10).
+Platform web **diskusi dan tanya jawab akademik** bagi mahasiswa Program Studi Teknik Informatika, Fakultas Sains dan Teknologi, UIN Syarif Hidayatullah Jakarta. Proyek ini dikembangkan untuk memenuhi tugas mata kuliah **Rekayasa Perangkat Lunak** (Kelas 3A — Kelompok 10).
 
 - **Mata Kuliah:** Rekayasa Perangkat Lunak
 - **Dosen Pengampu:** Dr. Dewi Khairani, M.Sc.
@@ -27,7 +27,7 @@ Aplikasi sudah berjalan di cloud dan dapat langsung digunakan tanpa instalasi lo
 
 Saintek Overflow mengelola diskusi dan tanya jawab materi perkuliahan dalam satu sistem terstruktur agar pembahasan akademik mudah ditemukan kembali dan tidak tertumpuk di grup percakapan. Pengguna terdiri dari tiga peran (*stakeholder*):
 
-- **Mahasiswa:** Mencari, mengajukan, dan menjawab pertanyaan serta memberikan *vote* pada jawaban.
+- **Mahasiswa:** Mencari, mengajukan, dan menjawab pertanyaan serta memberikan *rating* pada jawaban. Mahasiswa dengan minimal 10 jawaban, 5 rating, dan rata-rata rating minimal 4,5/5 memperoleh badge pencapaian **Tutor**.
 - **Dosen:** Membantu mahasiswa memahami materi dengan memberikan jawaban dan penjelasan pada pertanyaan relevan.
 - **Administrator:** Mengelola akun pengguna dan memoderasi pertanyaan/jawaban yang melanggar ketentuan platform.
 
@@ -50,9 +50,9 @@ Saintek Overflow mengelola diskusi dan tanya jawab materi perkuliahan dalam satu
 | :--- | :--- | :--- | :--- |
 | **Mahasiswa** | `ulil.ahmad` | `ulil@saintek.uinjkt.ac.id` | `mahasiswa123` |
 | **Mahasiswa** | `zahra.ayudi` | `zahra@saintek.uinjkt.ac.id` | `mahasiswa123` |
-| **Peer Tutor** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `tutor123` |
-| **Peer Tutor** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `tutor123` |
-| **Peer Tutor** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `tutor123` |
+| **Mahasiswa** | `nafisyatul.az` | `nafisyatul@saintek.uinjkt.ac.id` | `mahasiswa123` |
+| **Mahasiswa** | `hanif.ihsan` | `hanif@saintek.uinjkt.ac.id` | `mahasiswa123` |
+| **Dosen** | `dewi.khairani` | `dewi.khairani@uinjkt.ac.id` | `dosen123` |
 | **Admin** | `admin.saintek` | `admin@saintek.uinjkt.ac.id` | `admin123` |
 
 ## Teknologi & Struktur Aplikasi
