@@ -38,7 +38,7 @@ Saintek Overflow mengelola diskusi dan tanya jawab materi perkuliahan dalam satu
 - **FR-03 / UC-03 (Menjawab Pertanyaan):** Pengiriman jawaban beserta lampiran gambar opsional pada detail pertanyaan, transisi status otomatis `Open` -> `Answered`, dan penandaan jawaban terbaik (`Resolved`).
 - **FR-04 / UC-04 (Full-Text Search):** `SearchController` & `PencarianService` memindai judul, deskripsi, tag, dan jawaban lalu mengurutkan berdasarkan skor relevansi tertinggi serta menyorot kata kunci.
 - **FR-05 / UC-05 (Question Status Filter):** Penyaringan *real-time* `All`, `Open`, `Answered`, dan `Resolved` ditambah filter kategori.
-- **FR-06 / UC-06 (Upvote / Downvote Jawaban):** Pemberian *vote*, pembatalan *vote* saat ikon yang sama ditekan ulang, dan pembaruan skor langsung di database.
+- **FR-06 / UC-06 (Rating Jawaban):** Pemberian *bintang 1-5* pembaruan skor langsung di database.
 - **FR-07 & FR-08 (Validasi & Penanganan Error):** Penolakan input kosong/tidak valid, penolakan pencarian kosong atau `< 3` karakter, serta pesan informatif saat hasil/status kosong.
 - **FR-09 / UC-07 (Kelola Akun Pengguna - Admin):** Daftar pengguna, pencarian & filter role/status, tambah pengguna manual (cek duplikasi email/NIM), ubah data & status (`active`/`nonaktif`/`suspended`), dan *soft delete* dengan pemutusan sesi aktif.
 - **FR-10 / UC-08 (Moderasi Konten - Admin):** Antrian konten dilaporkan, log konten publik, riwayat moderasi, hapus konten dengan alasan pelanggaran, setujui laporan, edit konten `(Edited by Admin)` dengan notifikasi ke penulis, dan sanksi penulis.
