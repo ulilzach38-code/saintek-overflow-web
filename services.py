@@ -572,6 +572,8 @@ class QuestionService:
                 """,
                 (user_id,),
             ).fetchall()
+            user_role_row = conn.execute("SELECT role FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            user_role = user_role_row["role"] if user_role_row else None
             achievement_row = conn.execute(
                 """
                 SELECT COUNT(DISTINCT a.answer_id) AS answer_count,
@@ -587,7 +589,7 @@ class QuestionService:
             answer_count = int(achievement_row["answer_count"] or 0)
             rating_count = int(achievement_row["rating_count"] or 0)
             avg_rating = round(float(achievement_row["avg_rating"] or 0), 2)
-            has_tutor_badge = answer_count >= 10 and rating_count >= 5 and avg_rating >= 4.5
+            has_tutor_badge = user_role == "mahasiswa" and answer_count >= 10 and rating_count >= 5 and avg_rating >= 4.5
             return {
                 "achievement": {
                     "has_tutor_badge": has_tutor_badge,
