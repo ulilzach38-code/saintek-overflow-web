@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+UPDATE users SET role = 'mahasiswa' WHERE role = 'tutor';
 ALTER TABLE users ADD CONSTRAINT users_role_check
     CHECK (role IN ('mahasiswa', 'dosen', 'admin'));
 
