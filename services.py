@@ -572,7 +572,32 @@ class QuestionService:
                 """,
                 (user_id,),
             ).fetchall()
+            achievement_row = conn.execute(
+                """
+                SELECT COUNT(DISTINCT a.answer_id) AS answer_count,
+                       COUNT(v.vote_id) AS rating_count,
+                       COALESCE(AVG(v.rating), 0) AS avg_rating
+                FROM answers a
+                JOIN questions q ON q.question_id = a.question_id
+                LEFT JOIN votes v ON v.answer_id = a.answer_id
+                WHERE a.user_id = ? AND a.is_hidden = 0 AND q.is_hidden = 0
+                """,
+                (user_id,),
+            ).fetchone()
+            answer_count = int(achievement_row["answer_count"] or 0)
+            rating_count = int(achievement_row["rating_count"] or 0)
+            avg_rating = round(float(achievement_row["avg_rating"] or 0), 2)
+            has_tutor_badge = answer_count >= 10 and rating_count >= 5 and avg_rating >= 4.5
             return {
+                "achievement": {
+                    "has_tutor_badge": has_tutor_badge,
+                    "answer_count": answer_count,
+                    "rating_count": rating_count,
+                    "avg_rating": avg_rating,
+                    "answer_target": 10,
+                    "rating_target": 5,
+                    "minimum_rating": 4.5,
+                },
                 "questions": [
                     {
                         "question_id": row["question_id"],
@@ -693,7 +718,7 @@ class QuestionService:
             conn.close()
 
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        if user["role"] not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if user["role"] not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Anda tidak memiliki izin mengajukan pertanyaan.", 403)
 
         title = (payload.get("title") or "").strip()
@@ -1146,7 +1171,7 @@ class AdminService:
             raise ValidationError("Nama lengkap, username, dan email kampus wajib diisi.", 400)
         if "@" not in email or "." not in email.split("@")[-1]:
             raise ValidationError("Format email tidak valid.", 400)
-        if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if role not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Role pengguna tidak valid.", 400)
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
@@ -1197,7 +1222,7 @@ class AdminService:
                 raise ValidationError("Nama dan email wajib diisi.", 400)
             if "@" not in email or "." not in email.split("@")[-1]:
                 raise ValidationError("Format email tidak valid.", 400)
-            if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+            if role not in ("mahasiswa", "dosen", "admin"):
                 raise ValidationError("Role tidak valid.", 400)
             if account_status not in ("active", "nonaktif", "suspended", "deleted"):
                 raise ValidationError("Status akun tidak valid.", 400)
