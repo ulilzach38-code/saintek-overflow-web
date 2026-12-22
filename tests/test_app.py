@@ -59,6 +59,36 @@ class SaintekOverflowTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.auth.login({"identifier": "dewi.khairani", "password": "tutor123"})
 
+    def test_student_earns_tutor_achievement_badge_by_answers_and_ratings(self):
+        student = self.auth.login({"identifier": "nafisyatul.az", "password": "mahasiswa123"})["user"]
+        rater = self.auth.login({"identifier": "ulil.ahmad", "password": "mahasiswa123"})["user"]
+
+        conn = __import__("database").get_connection(self.db_path, transactional=True)
+        try:
+            answer_ids = []
+            for index in range(10):
+                answer_id = conn.insert_returning(
+                    "INSERT INTO answers (question_id, user_id, answer_text) VALUES (?, ?, ?)",
+                    (1, student["user_id"], f"Penjelasan akademik yang cukup lengkap nomor {index + 1}."),
+                    "answer_id",
+                )
+                answer_ids.append(answer_id)
+            conn.commit()
+        finally:
+            conn.close()
+
+        for answer_id in answer_ids[:4]:
+            self.questions.vote(answer_id, rater, {"rating": 5})
+        activity = self.questions.profile_activity(student)
+        self.assertFalse(activity["achievement"]["has_tutor_badge"])
+
+        self.questions.vote(answer_ids[4], rater, {"rating": 5})
+        activity = self.questions.profile_activity(student)
+        self.assertTrue(activity["achievement"]["has_tutor_badge"])
+        self.assertEqual(activity["achievement"]["answer_count"], 10)
+        self.assertEqual(activity["achievement"]["rating_count"], 5)
+        self.assertEqual(activity["achievement"]["avg_rating"], 5.0)
+
     def test_sqlite_migrates_existing_user_role_constraint(self):
         legacy_db_path = os.path.join(self.tmp_dir.name, "legacy_saintek.db")
         conn = sqlite3.connect(legacy_db_path)
@@ -99,6 +129,11 @@ class SaintekOverflowTests(unittest.TestCase):
         foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
         conn.close()
         self.assertEqual(role, "dosen")
+        conn.execute("UPDATE users SET role = 'mahasiswa' WHERE username = 'old.user'")
+        conn.commit()
+        self.assertEqual(conn.execute("SELECT role FROM users WHERE username = 'old.user'").fetchone()[0], "mahasiswa")
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE users SET role = 'tutor' WHERE username = 'old.user'")
         self.assertEqual(foreign_key_violations, [])
 
     def test_fr02_fr03_fr06_fr07_question_answer_vote_lifecycle(self):
@@ -206,6 +241,8 @@ class SaintekOverflowTests(unittest.TestCase):
 
         tutor_activity = self.questions.profile_activity(tutor)
         self.assertIn(aid, [item["answer_id"] for item in tutor_activity["answers"]])
+        self.assertIn("achievement", tutor_activity)
+        self.assertFalse(tutor_activity["achievement"]["has_tutor_badge"])
 
         # Mark Resolved
         resolved = self.questions.resolve(qid, tutor, {"answer_id": aid})

@@ -608,7 +608,6 @@ mark.hl {
   text-transform: uppercase;
 }
 .role-mahasiswa { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
-.role-tutor { background: var(--primary-soft); color: var(--primary); }
 .role-dosen { background: var(--primary-soft); color: var(--primary); }
 .role-admin { background: var(--danger-soft); color: var(--danger); }
 
@@ -836,7 +835,6 @@ body.dark .rating-avg-badge {
 }
 
 .account-status-icon.role-mahasiswa { background: var(--text-muted); }
-.account-status-icon.role-tutor { background: var(--primary); }
 .account-status-icon.role-dosen { background: var(--primary); }
 .account-status-icon.role-admin { background: var(--danger); }
 
@@ -1443,4 +1441,26 @@ body.dark .rating-avg-badge {
     max-width: 100%;
     flex-basis: 100%;
   }
+}
+
+
+/* Achievement badge: Tutor */
+.tutor-achievement-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid #d6a84b;
+  border-radius: 999px;
+  background: #fff7df;
+  color: #805b12;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.35;
+  vertical-align: middle;
+}
+body.dark .tutor-achievement-badge {
+  background: rgba(214, 168, 75, 0.14);
+  color: #f2cc72;
+  border-color: rgba(214, 168, 75, 0.55);
 }

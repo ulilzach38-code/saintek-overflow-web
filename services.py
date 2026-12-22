@@ -131,7 +131,7 @@ class AuthService:
         password = payload.get("password") or ""
         role = (payload.get("role") or "mahasiswa").strip().lower()
 
-        if role not in ("mahasiswa", "tutor"):
+        if role != "mahasiswa":
             role = "mahasiswa"
 
         if not username or not full_name or not email or not password:
@@ -500,7 +500,7 @@ class QuestionService:
                     (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Answered') AS answered_count,
                     (SELECT COUNT(*) FROM questions WHERE is_hidden = 0 AND status = 'Resolved') AS resolved_count,
                     (SELECT COUNT(*) FROM answers WHERE is_hidden = 0) AS total_answers,
-                    (SELECT COUNT(*) FROM users WHERE role = 'tutor' AND account_status = 'active') AS active_tutors
+                    (SELECT COUNT(DISTINCT a.user_id) FROM answers a JOIN users u ON u.user_id = a.user_id WHERE a.is_hidden = 0 AND u.account_status = 'active' AND u.role = 'mahasiswa' AND (SELECT COUNT(*) FROM answers ax JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) >= 10 AND (SELECT COUNT(vx.vote_id) FROM votes vx JOIN answers ax ON ax.answer_id = vx.answer_id JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) >= 5 AND (SELECT AVG(vx.rating) FROM votes vx JOIN answers ax ON ax.answer_id = vx.answer_id JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) >= 4.5) AS active_tutors
                 """
             ).fetchone()
             res = {
@@ -559,7 +559,34 @@ class QuestionService:
                 """,
                 (user_id,),
             ).fetchall()
+            user_role_row = conn.execute("SELECT role FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            user_role = user_role_row["role"] if user_role_row else None
+            achievement_row = conn.execute(
+                """
+                SELECT COUNT(DISTINCT a.answer_id) AS answer_count,
+                       COUNT(v.vote_id) AS rating_count,
+                       COALESCE(AVG(v.rating), 0) AS avg_rating
+                FROM answers a
+                JOIN questions q ON q.question_id = a.question_id
+                LEFT JOIN votes v ON v.answer_id = a.answer_id
+                WHERE a.user_id = ? AND a.is_hidden = 0 AND q.is_hidden = 0
+                """,
+                (user_id,),
+            ).fetchone()
+            answer_count = int(achievement_row["answer_count"] or 0)
+            rating_count = int(achievement_row["rating_count"] or 0)
+            avg_rating = round(float(achievement_row["avg_rating"] or 0), 2)
+            has_tutor_badge = user_role == "mahasiswa" and answer_count >= 10 and rating_count >= 5 and avg_rating >= 4.5
             return {
+                "achievement": {
+                    "has_tutor_badge": has_tutor_badge,
+                    "answer_count": answer_count,
+                    "rating_count": rating_count,
+                    "avg_rating": avg_rating,
+                    "answer_target": 10,
+                    "rating_target": 5,
+                    "minimum_rating": 4.5,
+                },
                 "questions": [
                     {
                         "question_id": row["question_id"],
@@ -680,7 +707,7 @@ class QuestionService:
             conn.close()
 
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        if user["role"] not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if user["role"] not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Anda tidak memiliki izin mengajukan pertanyaan.", 403)
 
         title = (payload.get("title") or "").strip()
@@ -781,7 +808,10 @@ class QuestionService:
                        u.role AS author_role, u.prodi AS author_prodi,
                        COALESCE(AVG(COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
                        COUNT(v.vote_id) AS rating_count,
-                       MAX(CASE WHEN v.user_id = ? THEN COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END) ELSE NULL END) AS user_rating
+                       MAX(CASE WHEN v.user_id = ? THEN COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END) ELSE NULL END) AS user_rating,
+                       (SELECT COUNT(*) FROM answers ax JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) AS author_answer_count,
+                       (SELECT COUNT(vx.vote_id) FROM votes vx JOIN answers ax ON ax.answer_id = vx.answer_id JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) AS author_rating_count,
+                       (SELECT AVG(vx.rating) FROM votes vx JOIN answers ax ON ax.answer_id = vx.answer_id JOIN questions qx ON qx.question_id = ax.question_id WHERE ax.user_id = a.user_id AND ax.is_hidden = 0 AND qx.is_hidden = 0) AS author_avg_rating
                 FROM answers a
                 JOIN users u ON u.user_id = a.user_id
                 LEFT JOIN votes v ON v.answer_id = a.answer_id
@@ -809,6 +839,12 @@ class QuestionService:
                 ad["avg_rating"] = round(float(ad.get("avg_rating") or 0), 1)
                 ad["rating_count"] = int(ad.get("rating_count") or 0)
                 ad["user_rating"] = int(ad["user_rating"]) if ad.get("user_rating") is not None else None
+                ad["has_tutor_badge"] = (
+                    ad.get("author_role") == "mahasiswa"
+                    and int(ad.get("author_answer_count") or 0) >= 10
+                    and int(ad.get("author_rating_count") or 0) >= 5
+                    and float(ad.get("author_avg_rating") or 0) >= 4.5
+                )
                 answers.append(ad)
 
             question["answers"] = answers
@@ -878,8 +914,8 @@ class QuestionService:
             if not q_row:
                 raise ValidationError("Pertanyaan tidak ditemukan.", 404)
 
-            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "dosen", "admin"):
-                raise ValidationError("Hanya pemilik pertanyaan, Tutor, Dosen, atau Admin yang dapat menandai selesai.", 403)
+            if user["user_id"] != q_row["user_id"] and user["role"] not in ("dosen", "admin"):
+                raise ValidationError("Hanya pemilik pertanyaan, Dosen, atau Admin yang dapat menandai selesai.", 403)
 
             ans_count = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM answers WHERE question_id = ? AND is_hidden = 0",
@@ -1124,7 +1160,7 @@ class AdminService:
             raise ValidationError("Nama lengkap, username, dan email kampus wajib diisi.", 400)
         if "@" not in email or "." not in email.split("@")[-1]:
             raise ValidationError("Format email tidak valid.", 400)
-        if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if role not in ("mahasiswa", "dosen", "admin"):
             raise ValidationError("Role pengguna tidak valid.", 400)
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
@@ -1175,7 +1211,7 @@ class AdminService:
                 raise ValidationError("Nama dan email wajib diisi.", 400)
             if "@" not in email or "." not in email.split("@")[-1]:
                 raise ValidationError("Format email tidak valid.", 400)
-            if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+            if role not in ("mahasiswa", "dosen", "admin"):
                 raise ValidationError("Role tidak valid.", 400)
             if account_status not in ("active", "nonaktif", "suspended", "deleted"):
                 raise ValidationError("Status akun tidak valid.", 400)

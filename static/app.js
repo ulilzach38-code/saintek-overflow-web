@@ -44,10 +44,13 @@ function formatDate(dateStr) {
 }
 
 function roleLabel(role) {
-  if (role === "tutor") return "Peer Tutor";
   if (role === "dosen") return "Dosen";
   if (role === "admin") return "Admin";
   return "Mahasiswa";
+}
+
+function renderTutorAchievementBadge(visible) {
+  return visible ? '<span class="tutor-achievement-badge" title="Pencapaian: aktif membantu mahasiswa">✦ Tutor</span>' : "";
 }
 
 function showToast(message, type = "info") {
@@ -561,8 +564,8 @@ async function refreshProfilePage() {
 
 function renderProfilePage(activity) {
   document.getElementById("profile-name").textContent = state.user.full_name;
-  document.getElementById("profile-identity").textContent =
-    `@${state.user.username} · ${roleLabel(state.user.role)}`;
+  document.getElementById("profile-identity").innerHTML =
+    `@${escapeHtml(state.user.username)} · ${roleLabel(state.user.role)} ${renderTutorAchievementBadge(activity.achievement?.has_tutor_badge)}`;
 
   const questionList = document.getElementById("profile-questions");
   questionList.innerHTML = activity.questions.length
@@ -756,7 +759,6 @@ function openAuthModal(defaultTab = "login") {
         <label for="reg-role">Peran (Role)</label>
         <select class="form-control" id="reg-role">
           <option value="mahasiswa">Mahasiswa</option>
-          <option value="tutor">Peer Tutor</option>
         </select>
       </div>
       <div class="form-group">
@@ -1063,7 +1065,7 @@ function renderQuestionDetail(q) {
     state.user &&
     q.status !== "Resolved" &&
     q.answers.length > 0 &&
-    (state.user.user_id === q.user_id || state.user.role === "tutor" || state.user.role === "admin");
+    (state.user.user_id === q.user_id || state.user.role === "dosen" || state.user.role === "admin");
 
   view.innerHTML = `
     <div class="detail-back">
@@ -1124,6 +1126,7 @@ function renderQuestionDetail(q) {
               <div class="q-card-top">
                 <span class="role-badge role-${escapeHtml(a.author_role)}">${roleLabel(a.author_role)}</span>
                 <strong>${escapeHtml(a.author_name)}</strong>
+                ${renderTutorAchievementBadge(a.has_tutor_badge)}
                 ${a.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
                 ${a.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
                 <span class="muted-xs" style="margin-left:auto;">${formatDate(a.created_at)}</span>
@@ -1164,7 +1167,7 @@ function renderQuestionDetail(q) {
           </div>`;
               })
               .join("")
-          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah Tutor atau Mahasiswa pertama yang membantu menjawab!</p></div>`
+          : `<div class="card empty-state"><p>Belum ada jawaban. Jadilah orang pertama yang membantu menjawab!</p></div>`
       }
     </div>
 
@@ -1495,7 +1498,6 @@ function openAdminUserModal(userObj) {
         <label>Role</label>
         <select class="form-control" id="au-role">
           <option value="mahasiswa" ${userObj?.role === "mahasiswa" ? "selected" : ""}>Mahasiswa</option>
-          <option value="tutor" ${userObj?.role === "tutor" ? "selected" : ""}>Peer Tutor</option>
           <option value="dosen" ${userObj?.role === "dosen" ? "selected" : ""}>Dosen</option>
           <option value="admin" ${userObj?.role === "admin" ? "selected" : ""}>Admin</option>
         </select>
