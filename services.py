@@ -274,11 +274,8 @@ class AuthService:
 
 class PencarianService:
     """
-    Implements Full-Text Search (FR-04, FR-08, UC-04, Activity Diagram, Sequence Diagram)
-    and Question Status Filter (FR-05, UC-05).
+    Implements Full-Text Search (FR-04, FR-08, UC-04, Activity Diagram, Sequence Diagram).
     """
-
-    VALID_STATUSES = {"All", "Open", "Answered", "Resolved"}
 
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
@@ -295,16 +292,13 @@ class PencarianService:
     def execute_search(
         self,
         keyword: str = "",
-        status: str = "All",
         category_id: int | None = None,
         is_search_action: bool = False,
         conn: UnifiedConnection | None = None,
     ) -> dict[str, Any]:
         cleaned_kw = self.validate_keyword(keyword, is_search_action=is_search_action)
-        if status not in self.VALID_STATUSES:
-            raise ValidationError("Status filter tidak valid.", 400)
 
-        cache_key = f"search:{status}:{category_id}:{cleaned_kw.lower()}"
+        cache_key = f"search:{category_id}:{cleaned_kw.lower()}"
         cached = cache_get(self.db_path, cache_key)
         if cached is not None:
             return cached
@@ -318,10 +312,6 @@ class PencarianService:
         try:
             where_clauses = ["q.is_hidden = 0"]
             params: list[Any] = []
-
-            if status != "All":
-                where_clauses.append("q.status = ?")
-                params.append(status)
 
             if category_id is not None:
                 where_clauses.append("q.category_id = ?")
@@ -430,8 +420,6 @@ class PencarianService:
             if not results:
                 if cleaned_kw:
                     empty_message = "Pencarian tidak ditemukan. Coba gunakan kata kunci lain."
-                elif status != "All":
-                    empty_message = "Tidak ada pertanyaan dengan status ini saat ini."
                 else:
                     empty_message = "Belum ada pertanyaan yang tersedia."
 
@@ -439,7 +427,6 @@ class PencarianService:
                 "items": results,
                 "total": len(results),
                 "keyword": cleaned_kw,
-                "status": status,
                 "empty_message": empty_message,
             }
             cache_set(self.db_path, cache_key, payload, ttl=20.0)
