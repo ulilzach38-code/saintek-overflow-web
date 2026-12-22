@@ -11,15 +11,11 @@ CREATE TABLE IF NOT EXISTS users (
     prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
     email TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('mahasiswa', 'tutor', 'dosen', 'admin')),
+    role TEXT NOT NULL CHECK (role IN ('mahasiswa', 'tutor', 'admin')),
     account_status TEXT NOT NULL DEFAULT 'active'
         CHECK (account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
-ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-ALTER TABLE users ADD CONSTRAINT users_role_check
-    CHECK (role IN ('mahasiswa', 'tutor', 'dosen', 'admin'));
 
 CREATE TABLE IF NOT EXISTS categories (
     category_id SERIAL PRIMARY KEY,
@@ -115,22 +111,12 @@ INSERT INTO users (username, full_name, nim, prodi, email, password, role, accou
 VALUES
     ('ulil.ahmad', 'Ulil Amrizach Ahmad', '1251420130', 'Teknik Informatika', 'ulil@saintek.uinjkt.ac.id', '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2', 'mahasiswa', 'active'),
     ('zahra.ayudi', 'Zahratunnida Ayudi', '1251420032', 'Teknik Informatika', 'zahra@saintek.uinjkt.ac.id', '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2', 'mahasiswa', 'active'),
-    ('nafisyatul.az', 'Nafisyatul Nur Azahra', '1251420001', 'Teknik Informatika', 'nafisyatul@saintek.uinjkt.ac.id', '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2', 'mahasiswa', 'active'),
-    ('hanif.ihsan', 'Muhammad Hanif Ihsanullah', '1251420074', 'Teknik Informatika', 'hanif@saintek.uinjkt.ac.id', '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2', 'mahasiswa', 'active'),
-    ('dewi.khairani', 'Dr. Dewi Khairani, M.Sc.', 'NIP19850101', 'Teknik Informatika', 'dewi.khairani@uinjkt.ac.id', '8007d0cf713c254b8c8f184fbedbad35$fd79e69bf3b297fccc1d58e83f80c79b4c0d0bcc4b3474636389a8ff1f692d5f', 'dosen', 'active'),
+    ('nafisyatul.az', 'Nafisyatul Nur Azahra', '1251420001', 'Teknik Informatika', 'nafisyatul@saintek.uinjkt.ac.id', 'b56a5ba79499f1053db87879b9b19409$1a4cc4d98f94041e9f1a741f5952ce159e2ae5af24e364696856701962bc43de', 'tutor', 'active'),
+    ('hanif.ihsan', 'Muhammad Hanif Ihsanullah', '1251420074', 'Teknik Informatika', 'hanif@saintek.uinjkt.ac.id', 'b56a5ba79499f1053db87879b9b19409$1a4cc4d98f94041e9f1a741f5952ce159e2ae5af24e364696856701962bc43de', 'tutor', 'active'),
+    ('dewi.khairani', 'Dr. Dewi Khairani, M.Sc.', 'NIP19850101', 'Teknik Informatika', 'dewi.khairani@uinjkt.ac.id', 'b56a5ba79499f1053db87879b9b19409$1a4cc4d98f94041e9f1a741f5952ce159e2ae5af24e364696856701962bc43de', 'tutor', 'active'),
     ('admin.saintek', 'Administrator Saintek', 'ADM001', 'Fakultas Sains & Teknologi', 'admin@saintek.uinjkt.ac.id', '6938021d56ebb7e5a9e5f3c53119ed58$183e76c600f9e320cfa759ac97cccc34517ddaf1ac7cca0ec173ed4641aa688d', 'admin', 'active'),
     ('budi.nonaktif', 'Budi Santoso', '1251420199', 'Sistem Informasi', 'budi@saintek.uinjkt.ac.id', '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2', 'mahasiswa', 'suspended')
 ON CONFLICT (username) DO NOTHING;
-
-UPDATE users
-SET role = 'mahasiswa',
-    password = '2a885efa21d73c72c7bc0eb80da8553a$9208b96536bcf4e4ed83f8729090e78a058296727dc42184a502a77bed655df2'
-WHERE username IN ('nafisyatul.az', 'hanif.ihsan');
-
-UPDATE users
-SET role = 'dosen',
-    password = '8007d0cf713c254b8c8f184fbedbad35$fd79e69bf3b297fccc1d58e83f80c79b4c0d0bcc4b3474636389a8ff1f692d5f'
-WHERE username = 'dewi.khairani';
 
 INSERT INTO categories (category_name)
 VALUES
