@@ -1,6 +1,7 @@
 """
 HTTP Server entry point for Saintek Overflow.
 Uses Python standard library ThreadingHTTPServer + sqlite3 (zero external dependencies).
+Also exports a top-level `handler` (BaseHTTPRequestHandler) for Vercel Python Functions.
 """
 
 import gzip
@@ -23,6 +24,18 @@ COOKIE_NAME = "saintek_session"
 
 _STATIC_CACHE_LOCK = threading.Lock()
 _STATIC_CACHE: dict[str, tuple[int, int, str, bytes, bytes, str]] = {}
+
+_DB_INIT_LOCK = threading.Lock()
+_DB_INIT_DONE: set[str] = set()
+
+
+def _ensure_db_initialized(db_path: str = DB_PATH) -> None:
+    if db_path in _DB_INIT_DONE:
+        return
+    with _DB_INIT_LOCK:
+        if db_path not in _DB_INIT_DONE:
+            init_db(db_path)
+            _DB_INIT_DONE.add(db_path)
 
 
 def _get_static_asset(full_path: str, mime_type: str) -> tuple[bytes, bytes, str]:
@@ -177,6 +190,9 @@ def create_handler(db_path: str = DB_PATH):
             query = parse_qs(parsed.query)
 
             try:
+                if path.startswith("/api/") and path != "/api/health":
+                    _ensure_db_initialized(db_path)
+
                 if path == "/api/health":
                     db_mode = "supabase-postgres" if is_postgres_configured(db_path) else "sqlite-local"
                     self._send_json(200, {"status": "ok", "app": "Saintek Overflow", "database": db_mode})
@@ -264,6 +280,7 @@ def create_handler(db_path: str = DB_PATH):
             path = parsed.path
 
             try:
+                _ensure_db_initialized(db_path)
                 body = self._read_json_body()
 
                 if path == "/api/auth/login":
@@ -343,6 +360,7 @@ def create_handler(db_path: str = DB_PATH):
             path = parsed.path
 
             try:
+                _ensure_db_initialized(db_path)
                 body = self._read_json_body()
                 m_user = re.fullmatch(r"/api/admin/users/(\d+)", path)
                 if m_user:
@@ -360,6 +378,7 @@ def create_handler(db_path: str = DB_PATH):
             path = parsed.path
 
             try:
+                _ensure_db_initialized(db_path)
                 m_question = re.fullmatch(r"/api/questions/(\d+)", path)
                 if m_question:
                     user = self._require_user()
@@ -395,6 +414,10 @@ def create_handler(db_path: str = DB_PATH):
     return SaintekRequestHandler
 
 
+# Top-level entrypoint for Vercel Python Functions
+handler = create_handler(DB_PATH)
+
+
 class SaintekHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
@@ -402,8 +425,8 @@ class SaintekHTTPServer(ThreadingHTTPServer):
 
 def create_server(host: str = "127.0.0.1", port: int = 8000, db_path: str = DB_PATH) -> ThreadingHTTPServer:
     init_db(db_path)
-    handler = create_handler(db_path)
-    return SaintekHTTPServer((host, port), handler)
+    handler_cls = create_handler(db_path)
+    return SaintekHTTPServer((host, port), handler_cls)
 
 
 if __name__ == "__main__":
