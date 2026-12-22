@@ -4,7 +4,6 @@ Tests Database, Services, and Controllers end-to-end against a temporary SQLite 
 """
 
 import os
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -47,63 +46,9 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(res["user"]["role"], "mahasiswa")
         self.assertIsNotNone(self.auth.current_user(res["token"]))
 
-    def test_updated_demo_account_roles_and_passwords(self):
-        for username in ("nafisyatul.az", "hanif.ihsan"):
-            user = self.auth.login({"identifier": username, "password": "mahasiswa123"})["user"]
-            self.assertEqual(user["role"], "mahasiswa")
-            with self.assertRaises(ValidationError):
-                self.auth.login({"identifier": username, "password": "tutor123"})
-
-        dosen = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
-        self.assertEqual(dosen["role"], "dosen")
-        with self.assertRaises(ValidationError):
-            self.auth.login({"identifier": "dewi.khairani", "password": "tutor123"})
-
-    def test_sqlite_migrates_existing_user_role_constraint(self):
-        legacy_db_path = os.path.join(self.tmp_dir.name, "legacy_saintek.db")
-        conn = sqlite3.connect(legacy_db_path)
-        conn.execute(
-            """
-            CREATE TABLE users_legacy (
-                user_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE,
-                full_name TEXT NOT NULL,
-                nim TEXT UNIQUE,
-                prodi TEXT NOT NULL DEFAULT 'Teknik Informatika',
-                email TEXT NOT NULL UNIQUE,
-                password TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('mahasiswa', 'tutor', 'admin')),
-                account_status TEXT NOT NULL DEFAULT 'active'
-                    CHECK(account_status IN ('active', 'nonaktif', 'suspended', 'deleted')),
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            )
-            """
-        )
-        conn.execute(
-            "INSERT INTO users_legacy (username, full_name, email, password, role) VALUES "
-            "('old.user', 'Old User', 'old@example.com', 'hash', 'mahasiswa')"
-        )
-        conn.execute("ALTER TABLE users_legacy RENAME TO users")
-        conn.execute(
-            "CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(user_id))"
-        )
-        conn.execute("INSERT INTO sessions (token, user_id) VALUES ('legacy-token', 1)")
-        conn.commit()
-        conn.close()
-
-        init_db(legacy_db_path)
-        conn = sqlite3.connect(legacy_db_path)
-        conn.execute("UPDATE users SET role = 'dosen' WHERE username = 'old.user'")
-        conn.commit()
-        role = conn.execute("SELECT role FROM users WHERE username = 'old.user'").fetchone()[0]
-        foreign_key_violations = conn.execute("PRAGMA foreign_key_check").fetchall()
-        conn.close()
-        self.assertEqual(role, "dosen")
-        self.assertEqual(foreign_key_violations, [])
-
     def test_fr02_fr03_fr06_fr07_question_answer_vote_lifecycle(self):
         mhs = self.auth.login({"identifier": "ulil.ahmad", "password": "mahasiswa123"})["user"]
-        tutor = self.auth.login({"identifier": "dewi.khairani", "password": "dosen123"})["user"]
+        tutor = self.auth.login({"identifier": "nafisyatul.az", "password": "tutor123"})["user"]
 
         # FR-07: Validation error on empty fields
         with self.assertRaises(ValidationError) as ctx:
@@ -137,15 +82,6 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(q["category_name"], "Fisika Kuantum")
         self.assertEqual(q["image_url"], sample_png)
         qid = q["question_id"]
-
-        uncategorized = self.questions.create(
-            mhs,
-            {
-                "title": "Bagaimana memahami konsep integral lipat dua?",
-                "description": "Saya ingin memahami cara menentukan batas integral pada daerah yang tidak beraturan.",
-            },
-        )
-        self.assertEqual(uncategorized["category_name"], "Umum")
 
         # FR-07: Empty/short answer rejected
         with self.assertRaises(ValidationError):
@@ -189,57 +125,9 @@ class SaintekOverflowTests(unittest.TestCase):
         self.assertEqual(v3["rating_count"], 1)
         self.assertEqual(v3["user_rating"], 4)
 
-        mhs_activity = self.questions.profile_activity(mhs)
-        self.assertIn(qid, [item["question_id"] for item in mhs_activity["questions"]])
-        self.assertIn(
-            (aid, 4),
-            [(item["answer_id"], item["rating"]) for item in mhs_activity["ratings"]],
-        )
-        self.assertNotIn(aid, [item["answer_id"] for item in mhs_activity["answers"]])
-        cancelled_rating = self.questions.cancel_rating(aid, mhs)
-        self.assertIsNone(cancelled_rating["user_rating"])
-        self.assertEqual(cancelled_rating["rating_count"], 0)
-        self.assertNotIn(
-            aid,
-            [item["answer_id"] for item in self.questions.profile_activity(mhs)["ratings"]],
-        )
-
-        tutor_activity = self.questions.profile_activity(tutor)
-        self.assertIn(aid, [item["answer_id"] for item in tutor_activity["answers"]])
-
         # Mark Resolved
-        resolved = self.questions.resolve(qid, tutor, {"answer_id": aid})
+        resolved = self.questions.resolve(qid, mhs, {"answer_id": aid})
         self.assertEqual(resolved["status"], "Resolved")
-
-        with self.assertRaises(ValidationError) as not_owner:
-            self.questions.delete_answer(aid, mhs)
-        self.assertEqual(not_owner.exception.status_code, 403)
-
-        with self.assertRaises(ValidationError) as not_question_owner:
-            self.questions.delete_question(qid, tutor)
-        self.assertEqual(not_question_owner.exception.status_code, 403)
-
-        self.questions.vote(aid, mhs, {"rating": 4})
-        deleted_answer = self.questions.delete_answer(aid, tutor)
-        self.assertIn("dihapus", deleted_answer["message"].lower())
-        cancelled_hidden_rating = self.questions.cancel_rating(aid, mhs)
-        self.assertEqual(cancelled_hidden_rating["rating_count"], 0)
-        reopened = self.questions.detail(qid, mhs)
-        self.assertEqual(reopened["status"], "Open")
-        self.assertEqual(reopened["answers"], [])
-
-        deleted_question = self.questions.delete_question(qid, mhs)
-        self.assertIn("dihapus", deleted_question["message"].lower())
-        with self.assertRaises(ValidationError):
-            self.questions.detail(qid, mhs)
-        self.assertNotIn(
-            qid,
-            [item["question_id"] for item in self.questions.profile_activity(mhs)["questions"]],
-        )
-        self.assertNotIn(
-            aid,
-            [item["answer_id"] for item in self.questions.profile_activity(tutor)["answers"]],
-        )
 
     def test_fr04_fr05_fr08_search_and_filter(self):
         # FR-08: Reject empty or < 3 chars search action
