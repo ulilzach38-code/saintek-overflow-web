@@ -530,170 +530,8 @@ class QuestionService:
             if own_conn:
                 active_conn.close()
 
-    def get_user_activity(self, user_id: int) -> dict[str, list[dict[str, Any]]]:
-        conn = get_connection(self.db_path)
-        try:
-            question_rows = conn.execute(
-                """
-                SELECT q.question_id, q.title, q.status, q.created_at, q.is_hidden,
-                       (SELECT COUNT(*) FROM answers a
-                        WHERE a.question_id = q.question_id AND a.is_hidden = 0) AS answer_count
-                FROM questions q
-                WHERE q.user_id = ? AND q.is_hidden = 0
-                ORDER BY q.created_at DESC, q.question_id DESC
-                """,
-                (user_id,),
-            ).fetchall()
-            answer_rows = conn.execute(
-                """
-                SELECT a.answer_id, a.question_id, q.title AS question_title,
-                       q.status AS question_status, q.is_hidden AS question_hidden,
-                       a.answer_text, a.created_at,
-                       a.is_accepted, a.is_hidden, a.edited_by_admin
-                FROM answers a
-                JOIN questions q ON q.question_id = a.question_id
-                WHERE a.user_id = ? AND a.is_hidden = 0 AND q.is_hidden = 0
-                ORDER BY a.created_at DESC, a.answer_id DESC
-                """,
-                (user_id,),
-            ).fetchall()
-            rating_rows = conn.execute(
-                """
-                SELECT v.vote_id, v.answer_id,
-                       COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END) AS rating,
-                       v.created_at, a.answer_text, a.is_hidden AS answer_hidden,
-                       q.question_id, q.title AS question_title, u.full_name AS answer_author
-                FROM votes v
-                JOIN answers a ON a.answer_id = v.answer_id
-                JOIN questions q ON q.question_id = a.question_id
-                JOIN users u ON u.user_id = a.user_id
-                WHERE v.user_id = ?
-                ORDER BY v.created_at DESC, v.vote_id DESC
-                """,
-                (user_id,),
-            ).fetchall()
-            return {
-                "questions": [
-                    {
-                        "question_id": row["question_id"],
-                        "title": row["title"],
-                        "status": row["status"],
-                        "created_at": str(row["created_at"])[:19],
-                        "is_hidden": bool(row["is_hidden"]),
-                        "answer_count": int(row["answer_count"] or 0),
-                    }
-                    for row in question_rows
-                ],
-                "answers": [
-                    {
-                        "answer_id": row["answer_id"],
-                        "question_id": row["question_id"],
-                        "question_title": row["question_title"],
-                        "question_status": row["question_status"],
-                        "question_hidden": bool(row["question_hidden"]),
-                        "answer_text": row["answer_text"],
-                        "created_at": str(row["created_at"])[:19],
-                        "is_accepted": bool(row["is_accepted"]),
-                        "is_hidden": bool(row["is_hidden"]),
-                        "edited_by_admin": bool(row["edited_by_admin"]),
-                    }
-                    for row in answer_rows
-                ],
-                "ratings": [
-                    {
-                        "vote_id": row["vote_id"],
-                        "answer_id": row["answer_id"],
-                        "rating": int(row["rating"]),
-                        "created_at": str(row["created_at"])[:19],
-                        "answer_text": row["answer_text"],
-                        "answer_hidden": bool(row["answer_hidden"]),
-                        "question_id": row["question_id"],
-                        "question_title": row["question_title"],
-                        "answer_author": row["answer_author"],
-                    }
-                    for row in rating_rows
-                ],
-            }
-        finally:
-            conn.close()
-
-    def delete_user_question(self, question_id: int, user: dict[str, Any]) -> dict[str, str]:
-        conn = get_connection(self.db_path, transactional=True)
-        try:
-            row = conn.execute(
-                "SELECT user_id, is_hidden FROM questions WHERE question_id = ?",
-                (question_id,),
-            ).fetchone()
-            if not row:
-                raise ValidationError("Pertanyaan tidak ditemukan.", 404)
-            if int(row["user_id"]) != int(user["user_id"]):
-                raise ValidationError("Anda hanya dapat menghapus pertanyaan milik sendiri.", 403)
-            if row["is_hidden"]:
-                return {"message": "Pertanyaan sudah dihapus dari forum."}
-
-            conn.execute("UPDATE questions SET is_hidden = 1 WHERE question_id = ?", (question_id,))
-            conn.commit()
-            cache_invalidate(self.db_path)
-            return {"message": "Pertanyaan berhasil dihapus dari forum."}
-        finally:
-            conn.close()
-
-    def delete_user_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, str]:
-        conn = get_connection(self.db_path, transactional=True)
-        try:
-            row = conn.execute(
-                """
-                SELECT a.user_id, a.question_id, a.is_hidden, a.is_accepted, q.status
-                FROM answers a
-                JOIN questions q ON q.question_id = a.question_id
-                WHERE a.answer_id = ?
-                """,
-                (answer_id,),
-            ).fetchone()
-            if not row:
-                raise ValidationError("Jawaban tidak ditemukan.", 404)
-            if int(row["user_id"]) != int(user["user_id"]):
-                raise ValidationError("Anda hanya dapat menghapus jawaban milik sendiri.", 403)
-            if row["is_hidden"]:
-                return {"message": "Jawaban sudah dihapus dari forum."}
-
-            conn.execute(
-                "UPDATE answers SET is_hidden = 1, is_accepted = 0 WHERE answer_id = ?",
-                (answer_id,),
-            )
-            if row["is_accepted"]:
-                remaining = conn.execute(
-                    "SELECT COUNT(*) AS count FROM answers WHERE question_id = ? AND is_hidden = 0",
-                    (row["question_id"],),
-                ).fetchone()
-                next_status = "Answered" if int(remaining["count"] or 0) else "Open"
-                conn.execute(
-                    "UPDATE answers SET is_accepted = 0 WHERE question_id = ? AND is_accepted = 1",
-                    (row["question_id"],),
-                )
-                conn.execute(
-                    "UPDATE questions SET status = ? WHERE question_id = ?",
-                    (next_status, row["question_id"]),
-                )
-            else:
-                remaining = conn.execute(
-                    "SELECT COUNT(*) AS count FROM answers WHERE question_id = ? AND is_hidden = 0",
-                    (row["question_id"],),
-                ).fetchone()
-                if not int(remaining["count"] or 0) and row["status"] == "Answered":
-                    conn.execute(
-                        "UPDATE questions SET status = 'Open' WHERE question_id = ?",
-                        (row["question_id"],),
-                    )
-
-            conn.commit()
-            cache_invalidate(self.db_path)
-            return {"message": "Jawaban berhasil dihapus dari forum."}
-        finally:
-            conn.close()
-
     def create_question(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
-        if user["role"] not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if user["role"] not in ("mahasiswa", "tutor", "admin"):
             raise ValidationError("Anda tidak memiliki izin mengajukan pertanyaan.", 403)
 
         title = (payload.get("title") or "").strip()
@@ -703,22 +541,20 @@ class QuestionService:
         category_name = " ".join((payload.get("category_name") or "").split())
         image_url = _validate_image_data(payload.get("image_url"))
 
-        if not title or not description:
-            raise ValidationError("Judul dan deskripsi wajib diisi.", 400)
+        if not title or not description or (not category_id and not category_name):
+            raise ValidationError("Judul, deskripsi, dan kategori mata kuliah wajib diisi.", 400)
         if len(title) < 8:
             raise ValidationError("Judul pertanyaan minimal 8 karakter agar jelas.", 400)
         if len(description) < 15:
             raise ValidationError("Deskripsi pertanyaan minimal 15 karakter.", 400)
         if category_name and (len(category_name) < 2 or len(category_name) > 80):
-            raise ValidationError("Nama kategori harus antara 2 hingga 80 karakter.", 400)
+            raise ValidationError("Nama mata kuliah harus antara 2 hingga 80 karakter.", 400)
 
         clean_tags = ", ".join(dict.fromkeys(t.strip().lower() for t in tags.split(",") if t.strip()))
 
         conn = get_connection(self.db_path, transactional=True)
         q_id: int | None = None
         try:
-            if not category_id and not category_name:
-                category_name = "Umum"
             if category_name:
                 existing_cat = conn.execute(
                     "SELECT category_id FROM categories WHERE LOWER(category_name) = LOWER(?)",
@@ -891,8 +727,8 @@ class QuestionService:
             if not q_row:
                 raise ValidationError("Pertanyaan tidak ditemukan.", 404)
 
-            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "dosen", "admin"):
-                raise ValidationError("Hanya pemilik pertanyaan, Tutor, Dosen, atau Admin yang dapat menandai selesai.", 403)
+            if user["user_id"] != q_row["user_id"] and user["role"] not in ("tutor", "admin"):
+                raise ValidationError("Hanya pemilik pertanyaan, Tutor, atau Admin yang dapat menandai selesai.", 403)
 
             ans_count = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM answers WHERE question_id = ? AND is_hidden = 0",
@@ -1034,48 +870,6 @@ class VoteService:
         finally:
             conn.close()
 
-    def cancel_vote(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
-        conn = get_connection(self.db_path, transactional=True)
-        try:
-            ans = conn.execute(
-                "SELECT answer_id, question_id FROM answers WHERE answer_id = ?",
-                (answer_id,),
-            ).fetchone()
-            if not ans:
-                raise ValidationError("Jawaban tidak ditemukan.", 404)
-
-            existing = conn.execute(
-                "SELECT vote_id FROM votes WHERE user_id = ? AND answer_id = ?",
-                (user["user_id"], answer_id),
-            ).fetchone()
-            if not existing:
-                raise ValidationError("Anda belum memberi rating pada jawaban ini.", 404)
-
-            conn.execute("DELETE FROM votes WHERE vote_id = ?", (existing["vote_id"],))
-            agg = conn.execute(
-                """
-                SELECT COALESCE(AVG(COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
-                       COUNT(*) AS rating_count,
-                       COALESCE(SUM(COALESCE(rating, CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS total_stars
-                FROM votes
-                WHERE answer_id = ?
-                """,
-                (answer_id,),
-            ).fetchone()
-            total_stars = int(agg["total_stars"] or 0)
-            conn.execute("UPDATE answers SET score = ? WHERE answer_id = ?", (total_stars, answer_id))
-            conn.commit()
-            cache_invalidate(self.db_path, (f"qdetail:{ans['question_id']}:", "search:"))
-            return {
-                "answer_id": answer_id,
-                "avg_rating": round(float(agg["avg_rating"] or 0), 1),
-                "rating_count": int(agg["rating_count"] or 0),
-                "user_rating": None,
-                "score": total_stars,
-            }
-        finally:
-            conn.close()
-
 
 class AdminService:
     def __init__(self, db_path: str = DB_PATH):
@@ -1137,7 +931,7 @@ class AdminService:
             raise ValidationError("Nama lengkap, username, dan email kampus wajib diisi.", 400)
         if "@" not in email or "." not in email.split("@")[-1]:
             raise ValidationError("Format email tidak valid.", 400)
-        if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+        if role not in ("mahasiswa", "tutor", "admin"):
             raise ValidationError("Role pengguna tidak valid.", 400)
         if len(password) < 6:
             raise ValidationError("Password minimal 6 karakter.", 400)
@@ -1188,7 +982,7 @@ class AdminService:
                 raise ValidationError("Nama dan email wajib diisi.", 400)
             if "@" not in email or "." not in email.split("@")[-1]:
                 raise ValidationError("Format email tidak valid.", 400)
-            if role not in ("mahasiswa", "tutor", "dosen", "admin"):
+            if role not in ("mahasiswa", "tutor", "admin"):
                 raise ValidationError("Role tidak valid.", 400)
             if account_status not in ("active", "nonaktif", "suspended", "deleted"):
                 raise ValidationError("Status akun tidak valid.", 400)
