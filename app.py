@@ -3,7 +3,9 @@ HTTP Server entry point for Saintek Overflow.
 Uses Python standard library ThreadingHTTPServer + sqlite3 (zero external dependencies).
 Also exports a top-level `class handler(BaseHTTPRequestHandler)` for Vercel Python Functions.
 """
-
+import io
+from email.message import Message
+from http import HTTPStatus
 import gzip
 import json
 import mimetypes
@@ -415,25 +417,84 @@ def create_handler(db_path: str = DB_PATH):
 
 
 # Explicit top-level class entrypoint for Vercel Python Functions
-_VercelBaseHandler = create_handler(DB_PATH)
+def _create_wsgi_app(db_path: str = DB_PATH):
+    handler_cls = create_handler(db_path)
+
+    def wsgi_app(environ, start_response):
+        path = environ.get("PATH_INFO") or "/"
+        query_string = environ.get("QUERY_STRING") or ""
+        full_path = f"{path}?{query_string}" if query_string else path
+
+        try:
+            content_length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            content_length = 0
+        raw_body = environ["wsgi.input"].read(content_length) if content_length > 0 else b""
+
+        headers = Message()
+        if environ.get("CONTENT_TYPE"):
+            headers["Content-Type"] = environ["CONTENT_TYPE"]
+        if content_length > 0:
+            headers["Content-Length"] = str(len(raw_body))
+        for key, value in environ.items():
+            if key.startswith("HTTP_"):
+                header_name = key[5:].replace("_", "-").title()
+                headers[header_name] = value
+
+        req = object.__new__(handler_cls)
+        req.path = full_path
+        req.headers = headers
+        req.rfile = io.BytesIO(raw_body)
+        req.wfile = io.BytesIO()
+        req.client_address = (environ.get("REMOTE_ADDR", "127.0.0.1"), 0)
+
+        status_holder = [500]
+        response_headers: list[tuple[str, str]] = []
+
+        def send_response(code: int, message: str | None = None) -> None:
+            status_holder[0] = code
+
+        def send_header(keyword: str, value: str) -> None:
+            response_headers.append((keyword, str(value)))
+
+        def end_headers() -> None:
+            pass
+
+        req.send_response = send_response
+        req.send_header = send_header
+        req.end_headers = end_headers
+
+        method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        dispatch_method = "GET" if method == "HEAD" else method
+        fn = getattr(req, f"do_{dispatch_method}", None)
+        if fn is None:
+            body = json.dumps({"error": "Method tidak didukung."}).encode("utf-8")
+            start_response(
+                "405 Method Not Allowed",
+                [
+                    ("Content-Type", "application/json; charset=utf-8"),
+                    ("Content-Length", str(len(body))),
+                ],
+            )
+            return [body]
+
+        fn()
+        code = status_holder[0]
+        try:
+            reason = HTTPStatus(code).phrase
+        except ValueError:
+            reason = "Status"
+
+        body = b"" if method == "HEAD" else req.wfile.getvalue()
+        start_response(f"{code} {reason}", response_headers)
+        return [body]
+
+    return wsgi_app
 
 
-class handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    address_string = _VercelBaseHandler.address_string
-    log_message = _VercelBaseHandler.log_message
-    _accepts_gzip = _VercelBaseHandler._accepts_gzip
-    _write_body = _VercelBaseHandler._write_body
-    _send_json = _VercelBaseHandler._send_json
-    _read_json_body = _VercelBaseHandler._read_json_body
-    _extract_token = _VercelBaseHandler._extract_token
-    _require_user = _VercelBaseHandler._require_user
-    _serve_static = _VercelBaseHandler._serve_static
-    _handle_error = _VercelBaseHandler._handle_error
-    do_GET = _VercelBaseHandler.do_GET
-    do_POST = _VercelBaseHandler.do_POST
-    do_PUT = _VercelBaseHandler.do_PUT
-    do_DELETE = _VercelBaseHandler.do_DELETE
+# Top-level WSGI callable entrypoint for Vercel Python Functions
+app = _create_wsgi_app(DB_PATH)
+
 
 
 class SaintekHTTPServer(ThreadingHTTPServer):
