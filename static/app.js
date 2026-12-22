@@ -5,13 +5,13 @@
 
 const state = {
   user: null,
+  categories: [],
   stats: null,
   keyword: "",
   status: "All",
   questions: [],
   activeQuestion: null,
-  detailReturnView: "forum",
-  view: "forum", // 'forum' | 'detail' | 'admin' | 'profile'
+  view: "forum", // 'forum' | 'detail' | 'admin'
   adminTab: "users", // 'users' | 'moderation'
   modSubtab: "reports", // 'reports' | 'public' | 'logs'
   adminModData: null,
@@ -46,7 +46,6 @@ function formatDate(dateStr) {
 
 function roleLabel(role) {
   if (role === "tutor") return "Peer Tutor";
-  if (role === "dosen") return "Dosen";
   if (role === "admin") return "Admin";
   return "Mahasiswa";
 }
@@ -135,7 +134,7 @@ function readAndCompressImage(file) {
     reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
     reader.onload = () => {
       const dataUrl = reader.result;
-      if (file.type === "image/gif" || dataUrl.length <= 1_800_000) {
+      if (file.type === "image/gif") {
         if (dataUrl.length > 2_700_000) {
           reject(new Error("Ukuran gambar GIF maksimal 2 MB."));
           return;
@@ -146,18 +145,24 @@ function readAndCompressImage(file) {
       const img = new Image();
       img.onerror = () => reject(new Error("File gambar tidak valid."));
       img.onload = () => {
-        const maxWidth = 1400;
-        let { width, height } = img;
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
+        const maxDimension = 1280;
+        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+        if (scale === 1 && dataUrl.length <= 1_800_000) {
+          resolve(dataUrl);
+          return;
         }
+        const width = Math.round(img.width * scale);
+        const height = Math.round(img.height * scale);
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Gagal memproses gambar."));
+          return;
+        }
         ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL("image/jpeg", 0.84);
+        const compressed = canvas.toDataURL("image/webp", 0.8);
         if (compressed.length > 2_700_000) {
           reject(new Error("Ukuran gambar setelah kompresi masih melebihi 2 MB."));
           return;
@@ -176,6 +181,8 @@ function setupImagePicker(prefix, pasteTargetId = null) {
   const wrap = document.getElementById(`${prefix}-img-preview-wrap`);
   const preview = document.getElementById(`${prefix}-img-preview`);
   const removeBtn = document.getElementById(`${prefix}-img-remove`);
+  let processingPromise = Promise.resolve();
+  let processingTask = 0;
 
   const setImage = (url) => {
     currentDataUrl = url;
@@ -189,22 +196,30 @@ function setupImagePicker(prefix, pasteTargetId = null) {
     }
   };
 
-  const handleFile = async (file) => {
+  const handleFile = (file) => {
     if (!file) return;
-    try {
-      const dataUrl = await readAndCompressImage(file);
-      setImage(dataUrl);
-    } catch (err) {
-      showToast(err.message, "error");
-      input.value = "";
-    }
+    const task = ++processingTask;
+    processingPromise = readAndCompressImage(file)
+      .then((dataUrl) => {
+        if (task === processingTask) setImage(dataUrl);
+      })
+      .catch((err) => {
+        if (task === processingTask) {
+          showToast(err.message, "error");
+          setImage(null);
+        }
+      });
   };
 
   input.addEventListener("change", () => {
     if (input.files && input.files[0]) handleFile(input.files[0]);
   });
 
-  removeBtn.addEventListener("click", () => setImage(null));
+  removeBtn.addEventListener("click", () => {
+    processingTask += 1;
+    processingPromise = Promise.resolve();
+    setImage(null);
+  });
 
   if (pasteTargetId) {
     const target = document.getElementById(pasteTargetId);
@@ -228,6 +243,13 @@ function setupImagePicker(prefix, pasteTargetId = null) {
 
   return {
     getValue: () => currentDataUrl,
+    waitUntilReady: async () => {
+      while (true) {
+        const pending = processingPromise;
+        await pending;
+        if (pending === processingPromise) return;
+      }
+    },
     reset: () => setImage(null),
   };
 }
@@ -246,6 +268,9 @@ const FST_PRODI_LIST = [
 function applyStats(stats) {
   if (!stats) return;
   state.stats = stats;
+  document.getElementById("stat-questions").textContent = stats.total_questions;
+  document.getElementById("stat-answers").textContent = stats.total_answers;
+  document.getElementById("stat-tutors").textContent = stats.active_tutors;
   document.getElementById("count-all").textContent = stats.total_questions;
   document.getElementById("count-open").textContent = stats.open_count;
   document.getElementById("count-answered").textContent = stats.answered_count;
@@ -289,7 +314,7 @@ function closeMobileFiltersIfOpen() {
 function updateMobileFilterLabel() {
   const label = document.getElementById("mobile-filter-label");
   if (!label) return;
-  label.textContent = `Filter: ${state.status}`;
+  label.textContent = `Filter Status: ${state.status}`;
 }
 
 // --- Initialization ---
@@ -301,12 +326,13 @@ async function init() {
     state.user = boot.user || null;
     renderAuthArea();
     if (state.user) renderNotificationsList(boot.notifications || []);
+    state.categories = boot.categories || [];
     applyStats(boot.stats);
     state.questions = boot.questions?.items || [];
     renderQuestionList(boot.questions?.empty_message);
     updateMobileFilterLabel();
   } catch {
-    await Promise.all([loadCurrentUser(), loadStats()]);
+    await Promise.all([loadCurrentUser(), loadCategories(), loadStats()]);
     await loadQuestions(false);
   }
 }
@@ -329,35 +355,6 @@ function bindGlobalEvents() {
   document.getElementById("brand-home").addEventListener("click", (e) => {
     e.preventDefault();
     resetToForum();
-  });
-
-  document.addEventListener("click", (e) => {
-    const userMenu = document.getElementById("user-menu");
-    if (!userMenu) return;
-    const toggle = e.target.closest("#user-menu-toggle");
-    if (toggle) {
-      const menu = document.getElementById("user-menu-dropdown");
-      const isExpanded = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!isExpanded));
-      menu.classList.toggle("hidden", isExpanded);
-      return;
-    }
-    if (!userMenu.contains(e.target)) {
-      const menu = document.getElementById("user-menu-dropdown");
-      const toggleButton = document.getElementById("user-menu-toggle");
-      menu.classList.add("hidden");
-      toggleButton.setAttribute("aria-expanded", "false");
-    }
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    const menu = document.getElementById("user-menu-dropdown");
-    const toggle = document.getElementById("user-menu-toggle");
-    if (menu && toggle) {
-      menu.classList.add("hidden");
-      toggle.setAttribute("aria-expanded", "false");
-    }
   });
 
   document.getElementById("modal-close").addEventListener("click", closeModal);
@@ -394,7 +391,7 @@ function bindGlobalEvents() {
     await loadQuestions(true);
   });
 
-  // Collapsible Filter Status & Kategori (mobile drawer + individual card toggles)
+  // Collapsible status filters (mobile drawer + individual card toggle)
   const mobileToggle = document.getElementById("mobile-filter-toggle");
   const mobileFiltersBody = document.getElementById("sidebar-filters-body");
   const mobileChevron = document.getElementById("mobile-filter-chevron");
@@ -441,7 +438,6 @@ function bindGlobalEvents() {
   document.getElementById("open-login-btn").addEventListener("click", () => openAuthModal("login"));
   document.getElementById("admin-nav-btn").addEventListener("click", () => openAdminDashboard());
   document.getElementById("back-to-forum-btn").addEventListener("click", () => resetToForum());
-  document.getElementById("profile-back-btn").addEventListener("click", () => resetToForum());
 
   // Notifications
   document.getElementById("notif-btn").addEventListener("click", (e) => {
@@ -501,26 +497,18 @@ function switchView(viewName) {
   const forumView = document.getElementById("forum-view");
   const centerFeed = document.getElementById("center-feed");
   const detailView = document.getElementById("question-detail-view");
-  const profileView = document.getElementById("profile-view");
   const adminView = document.getElementById("admin-view");
 
   if (viewName === "admin") {
     forumView.classList.add("hidden");
-    profileView.classList.add("hidden");
     adminView.classList.remove("hidden");
   } else if (viewName === "detail") {
     adminView.classList.add("hidden");
-    profileView.classList.add("hidden");
     forumView.classList.remove("hidden");
     centerFeed.classList.add("hidden");
     detailView.classList.remove("hidden");
-  } else if (viewName === "profile") {
-    adminView.classList.add("hidden");
-    forumView.classList.add("hidden");
-    profileView.classList.remove("hidden");
   } else {
     adminView.classList.add("hidden");
-    profileView.classList.add("hidden");
     forumView.classList.remove("hidden");
     detailView.classList.add("hidden");
     centerFeed.classList.remove("hidden");
@@ -559,194 +547,22 @@ function renderAuthArea() {
   adminBtn.classList.toggle("hidden", state.user.role !== "admin");
 
   area.innerHTML = `
-    <div class="user-menu" id="user-menu">
-      <button type="button" id="user-menu-toggle" class="user-menu-toggle" aria-haspopup="true" aria-controls="user-menu-dropdown" aria-expanded="false">
-        ${escapeHtml(state.user.username)}
-      </button>
-      <div id="user-menu-dropdown" class="user-menu-dropdown hidden">
-        <div class="user-menu-status">
-          <span class="account-status-icon role-${escapeHtml(state.user.role)}" aria-hidden="true"></span>
-          <span>${roleLabel(state.user.role)}</span>
-        </div>
-        <button type="button" id="profile-btn" class="user-menu-profile">Profil</button>
-        <button type="button" id="logout-btn" class="user-menu-logout">Keluar</button>
-      </div>
+    <div class="user-pill">
+      <span class="role-badge role-${escapeHtml(state.user.role)}">${roleLabel(state.user.role)}</span>
+      <strong>${escapeHtml(state.user.full_name)}</strong>
+      <button type="button" id="logout-btn" class="link-btn" title="Keluar">Keluar</button>
     </div>
   `;
-  document.getElementById("profile-btn").addEventListener("click", async () => {
-    document.getElementById("user-menu-dropdown").classList.add("hidden");
-    document.getElementById("user-menu-toggle").setAttribute("aria-expanded", "false");
-    await openProfilePage();
-  });
   document.getElementById("logout-btn").addEventListener("click", async () => {
-    try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
-      state.user = null;
-      renderAuthArea();
-      showToast("Anda telah keluar.", "info");
-      if (state.view === "admin" || state.view === "profile") switchView("forum");
-      if (state.view === "detail" && state.activeQuestion) {
-        await openQuestionDetail(state.activeQuestion.question_id);
-      }
-    } catch (err) {
-      showToast(err.message, "error");
+    await apiFetch("/api/auth/logout", { method: "POST" });
+    state.user = null;
+    renderAuthArea();
+    showToast("Anda telah keluar.", "info");
+    if (state.view === "admin") switchView("forum");
+    if (state.view === "detail" && state.activeQuestion) {
+      await openQuestionDetail(state.activeQuestion.question_id);
     }
   });
-}
-
-async function openProfilePage() {
-  if (!state.user) {
-    showToast("Silakan login untuk melihat profil.", "error");
-    openAuthModal("login");
-    return;
-  }
-  try {
-    await refreshProfilePage();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-}
-
-async function refreshProfilePage() {
-  const activity = await apiFetch("/api/profile/activity");
-  renderProfilePage(activity);
-  switchView("profile");
-}
-
-function renderProfilePage(activity) {
-  document.getElementById("profile-name").textContent = state.user.full_name;
-  document.getElementById("profile-identity").textContent =
-    `@${state.user.username} · ${roleLabel(state.user.role)}`;
-
-  const questionList = document.getElementById("profile-questions");
-  questionList.innerHTML = activity.questions.length
-    ? activity.questions.map((question) => `
-        <article class="profile-activity-item">
-          <div class="profile-activity-meta">
-            <span class="status-badge status-${escapeHtml(question.status)}">${escapeHtml(question.status)}</span>
-            ${question.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
-            <time>${formatDate(question.created_at)}</time>
-            ${question.is_hidden ? "" : `<button type="button" class="profile-delete-btn" data-kind="question" data-id="${question.question_id}" aria-label="Hapus pertanyaan" title="Hapus pertanyaan">${renderTrashIcon()}</button>`}
-          </div>
-          <button type="button" class="profile-question-link" data-qid="${question.question_id}" ${question.is_hidden ? "disabled" : ""}>
-            ${escapeHtml(question.title)}
-          </button>
-          <span class="muted-xs">${question.answer_count} jawaban</span>
-        </article>`)
-      .join("")
-    : `<p class="profile-empty">Belum ada pertanyaan yang diunggah.</p>`;
-
-  const ratingList = document.getElementById("profile-ratings");
-  ratingList.innerHTML = activity.ratings.length
-    ? activity.ratings.map((rating) => `
-        <article class="profile-activity-item">
-          <div class="profile-activity-meta">
-            <span class="profile-rating-stars" aria-label="${rating.rating} dari 5 bintang">${"★".repeat(rating.rating)}${"☆".repeat(5 - rating.rating)}</span>
-            <time>${formatDate(rating.created_at)}</time>
-          </div>
-          <strong>${escapeHtml(rating.question_title)}</strong>
-          <p>${escapeHtml(rating.answer_text)}</p>
-          <span class="muted-xs">Jawaban dari ${escapeHtml(rating.answer_author)}${rating.answer_hidden ? " · Disembunyikan" : ""}</span>
-          <button type="button" class="btn btn-outline btn-xs profile-cancel-rating" data-aid="${rating.answer_id}">Batalkan rating</button>
-        </article>`)
-      .join("")
-    : `<p class="profile-empty">Belum ada rating yang diberikan.</p>`;
-
-  const answerList = document.getElementById("profile-answers");
-  answerList.innerHTML = activity.answers.length
-    ? activity.answers.map((answer) => `
-        <article class="profile-activity-item">
-          <div class="profile-activity-meta">
-            <span class="status-badge status-${escapeHtml(answer.question_status)}">${escapeHtml(answer.question_status)}</span>
-            ${answer.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
-            ${answer.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
-            <time>${formatDate(answer.created_at)}</time>
-            ${answer.is_hidden ? "" : `<button type="button" class="profile-delete-btn" data-kind="answer" data-id="${answer.answer_id}" aria-label="Hapus jawaban" title="Hapus jawaban">${renderTrashIcon()}</button>`}
-          </div>
-          <button type="button" class="profile-answer-link" data-qid="${answer.question_id}" data-aid="${answer.answer_id}" ${answer.question_hidden ? "disabled" : ""}>
-            <strong>${escapeHtml(answer.question_title)}</strong>
-            <span>${escapeHtml(answer.answer_text)}</span>
-          </button>
-          ${answer.question_hidden ? `<span class="muted-xs">Pertanyaan sudah dihapus dari forum</span>` : ""}
-          ${answer.edited_by_admin ? `<span class="muted-xs">Diedit oleh admin</span>` : ""}
-        </article>`)
-      .join("")
-    : `<p class="profile-empty">Belum ada balasan yang dikirim.</p>`;
-
-  questionList.querySelectorAll(".profile-question-link:not(:disabled)").forEach((button) => {
-    button.addEventListener("click", () => openQuestionDetail(Number(button.dataset.qid), "profile"));
-  });
-  answerList.querySelectorAll(".profile-answer-link:not(:disabled)").forEach((button) => {
-    button.addEventListener("click", () =>
-      openQuestionDetail(Number(button.dataset.qid), "profile", Number(button.dataset.aid))
-    );
-  });
-  document.querySelectorAll(".profile-delete-btn").forEach((button) => {
-    button.addEventListener("click", () =>
-      confirmDeleteProfileItem(button.dataset.kind, Number(button.dataset.id))
-    );
-  });
-  document.querySelectorAll(".profile-cancel-rating").forEach((button) => {
-    button.addEventListener("click", () => cancelProfileRating(Number(button.dataset.aid)));
-  });
-}
-
-function renderTrashIcon() {
-  return `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M3.5 5.5h13M8 5.5V3.8h4v1.7m-6.5 0 .7 11h7.6l.7-11M8.2 8.3v5.5m3.6-5.5v5.5" />
-  </svg>`;
-}
-
-function confirmDeleteProfileItem(kind, id) {
-  const isQuestion = kind === "question";
-  const label = isQuestion ? "pertanyaan" : "jawaban";
-  openModal(
-    `Hapus ${isQuestion ? "Pertanyaan" : "Jawaban"}`,
-    `
-      <p>Konten ini akan dihapus dari forum dan tidak lagi ditampilkan di riwayat profil.</p>
-      <div class="form-actions">
-        <button type="button" class="btn btn-outline" id="cancel-profile-delete">Batal</button>
-        <button type="button" class="btn btn-danger" id="confirm-profile-delete">Hapus ${label}</button>
-      </div>
-    `
-  );
-  document.getElementById("cancel-profile-delete").addEventListener("click", closeModal);
-  document.getElementById("confirm-profile-delete").addEventListener("click", async () => {
-    const confirmButton = document.getElementById("confirm-profile-delete");
-    confirmButton.disabled = true;
-    try {
-      const res = await apiFetch(`/api/${isQuestion ? "questions" : "answers"}/${id}`, {
-        method: "DELETE",
-      });
-      closeModal();
-      showToast(res.message, "success");
-      try {
-        await refreshProfilePage();
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    } catch (err) {
-      confirmButton.disabled = false;
-      showToast(err.message, "error");
-    }
-  });
-}
-
-async function cancelProfileRating(answerId) {
-  const cancelButton = document.querySelector(`.profile-cancel-rating[data-aid="${answerId}"]`);
-  if (cancelButton) cancelButton.disabled = true;
-  try {
-    await apiFetch(`/api/answers/${answerId}/vote`, { method: "DELETE" });
-    showToast("Rating berhasil dibatalkan.", "success");
-    try {
-      await refreshProfilePage();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  } catch (err) {
-    showToast(err.message, "error");
-    if (cancelButton) cancelButton.disabled = false;
-  }
 }
 
 async function loadNotifications() {
@@ -918,6 +734,11 @@ function openAuthModal(defaultTab = "login") {
 }
 
 // --- Forum Feed & Search (FR-04, FR-05, FR-08) ---
+async function loadCategories() {
+  const res = await apiFetch("/api/categories");
+  state.categories = res.items || [];
+}
+
 async function loadStats() {
   const stats = await apiFetch("/api/stats");
   applyStats(stats);
@@ -951,6 +772,7 @@ function renderActiveFilters() {
 }
 
 async function loadQuestions(isSearchAction = false) {
+  document.getElementById("center-feed").classList.toggle("search-results-priority", Boolean(state.keyword));
   hideSearchFeedback();
   renderActiveFilters();
 
@@ -993,6 +815,7 @@ function renderQuestionList(emptyMessage) {
       <article class="card q-card" data-qid="${q.question_id}">
         <div class="q-card-top">
           <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
+          <span class="cat-badge">${escapeHtml(q.category_name)}</span>
           ${q.has_image ? `<span class="img-badge">🖼️ Gambar</span>` : ""}
           ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
           ${q.relevance_score > 0 ? `<span class="muted-xs" style="margin-left:auto;">Relevansi: ${q.relevance_score}</span>` : ""}
@@ -1026,6 +849,10 @@ function renderQuestionList(emptyMessage) {
 
 // --- Ask Question Modal (FR-02, FR-07) ---
 function openAskModal() {
+  const catSuggestions = state.categories
+    .map((c) => `<option value="${escapeHtml(c.category_name)}"></option>`)
+    .join("");
+
   openModal(
     "Ajukan Pertanyaan Akademik",
     `
@@ -1034,6 +861,13 @@ function openAskModal() {
       <div class="form-group">
         <label for="ask-title">Judul Pertanyaan *</label>
         <input class="form-control" id="ask-title" placeholder="Contoh: Bagaimana cara menentukan titik ekuivalen titrasi asam-basa?" />
+      </div>
+      <div class="form-group">
+        <label for="ask-category-name">Mata Kuliah / Topik Bidang *</label>
+        <input class="form-control" id="ask-category-name" list="ask-cat-suggestions" placeholder="Ketik mata kuliah (misal: Fisika Dasar, Basis Data, Agribisnis, Biologi Sel)" autocomplete="off" />
+        <datalist id="ask-cat-suggestions">
+          ${catSuggestions}
+        </datalist>
       </div>
       <div class="form-group">
         <label for="ask-tags">Tag Topik (pisahkan dengan koma)</label>
@@ -1064,10 +898,12 @@ function openAskModal() {
     submitBtn.disabled = true;
     submitBtn.textContent = "Mengirim...";
     try {
+      await askPicker.waitUntilReady();
       const created = await apiFetch("/api/questions", {
         method: "POST",
         body: JSON.stringify({
           title: document.getElementById("ask-title").value,
+          category_name: document.getElementById("ask-category-name").value,
           tags: document.getElementById("ask-tags").value,
           description: document.getElementById("ask-desc").value,
           image_url: askPicker.getValue(),
@@ -1076,10 +912,16 @@ function openAskModal() {
       closeModal();
       showToast("Pertanyaan berhasil dipublikasikan!", "success");
       state.activeQuestion = created;
-      state.detailReturnView = "forum";
       switchView("detail");
       renderQuestionDetail(created);
-      Promise.all([loadStats(), loadQuestions(false)]);
+      if (state.stats) {
+        state.stats.total_questions += 1;
+        state.stats.open_count += 1;
+        applyStats(state.stats);
+      }
+      if (created.category_name && !state.categories.some((category) => category.category_name === created.category_name)) {
+        state.categories.push({ category_name: created.category_name });
+      }
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
@@ -1093,21 +935,12 @@ function openAskModal() {
 }
 
 // --- Question Detail, Answer, Voting, Report (FR-03, FR-06, FR-07) ---
-async function openQuestionDetail(questionId, returnView = "forum", answerId = null) {
+async function openQuestionDetail(questionId) {
   try {
     const q = await apiFetch(`/api/questions/${questionId}`);
     state.activeQuestion = q;
-    state.detailReturnView = returnView;
     switchView("detail");
     renderQuestionDetail(q);
-    if (answerId !== null) {
-      const answerCard = document.querySelector(`.answer-card[data-aid="${answerId}"]`);
-      if (answerCard) {
-        answerCard.scrollIntoView({ behavior: "smooth", block: "center" });
-        answerCard.classList.add("profile-answer-highlight");
-        setTimeout(() => answerCard.classList.remove("profile-answer-highlight"), 2400);
-      }
-    }
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1128,12 +961,13 @@ function renderQuestionDetail(q) {
 
   view.innerHTML = `
     <div class="detail-back">
-      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; ${state.detailReturnView === "profile" ? "Kembali ke Profil" : "Kembali ke Daftar Pertanyaan"}</button>
+      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; Kembali ke Daftar Pertanyaan</button>
     </div>
 
     <article class="card detail-card">
       <div class="q-card-top">
         <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
+        <span class="cat-badge">${escapeHtml(q.category_name)}</span>
         ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
         <span class="muted-xs" style="margin-left:auto;">${formatDate(q.created_at)} &bull; ${q.views} kali dilihat</span>
       </div>
@@ -1141,7 +975,7 @@ function renderQuestionDetail(q) {
       <div class="detail-body">${escapeHtml(q.description)}</div>
       ${
         q.image_url
-          ? `<div class="attachment-wrap"><img src="${escapeHtml(q.image_url)}" alt="Lampiran pertanyaan" class="attachment-img zoomable-img" data-title="${escapeHtml(q.title)}" /></div>`
+          ? `<div class="attachment-wrap"><img src="${escapeHtml(q.image_url)}" alt="Lampiran pertanyaan" class="attachment-img zoomable-img" loading="lazy" decoding="async" data-title="${escapeHtml(q.title)}" /></div>`
           : ""
       }
       <div class="tag-row" style="margin-bottom: 1rem;">
@@ -1176,6 +1010,7 @@ function renderQuestionDetail(q) {
           ? q.answers
               .map((a) => {
                 const userStars = a.user_rating || 0;
+                const displayStars = userStars || Math.round(a.avg_rating || 0);
                 const ratingSummary = a.rating_count
                   ? `<span class="rating-avg-badge">★ ${Number(a.avg_rating).toFixed(1)}</span> <span>(${a.rating_count} penilaian)</span>`
                   : `<span>Belum ada rating</span>`;
@@ -1192,7 +1027,7 @@ function renderQuestionDetail(q) {
               <div class="answer-text">${escapeHtml(a.answer_text)}</div>
               ${
                 a.image_url
-                  ? `<div class="attachment-wrap"><img src="${escapeHtml(a.image_url)}" alt="Lampiran jawaban" class="attachment-img zoomable-img" data-title="Lampiran Jawaban (${escapeHtml(a.author_name)})" /></div>`
+                  ? `<div class="attachment-wrap"><img src="${escapeHtml(a.image_url)}" alt="Lampiran jawaban" class="attachment-img zoomable-img" loading="lazy" decoding="async" data-title="Lampiran Jawaban (${escapeHtml(a.author_name)})" /></div>`
                   : ""
               }
               <div class="rating-bar" data-aid="${a.answer_id}">
@@ -1200,7 +1035,7 @@ function renderQuestionDetail(q) {
                   ${[1, 2, 3, 4, 5]
                     .map(
                       (star) => `
-                    <button type="button" class="star-btn ${star <= userStars ? "filled" : ""}" data-star="${star}" data-aid="${a.answer_id}" aria-pressed="${star <= userStars}" title="Beri ${star} bintang">★</button>
+                    <button type="button" class="star-btn ${star <= displayStars ? "filled" : ""}" data-star="${star}" data-aid="${a.answer_id}" title="Beri ${star} bintang">★</button>
                   `
                     )
                     .join("")}
@@ -1250,27 +1085,23 @@ function renderQuestionDetail(q) {
     img.addEventListener("click", () => openImageLightbox(img.src, img.dataset.title || "Lampiran Gambar"));
   });
 
-  document.getElementById("back-feed-btn").addEventListener("click", async () => {
-    const returnView = state.detailReturnView;
-    state.detailReturnView = "forum";
-    if (returnView === "profile") {
-      switchView("profile");
-      return;
-    }
+  document.getElementById("back-feed-btn").addEventListener("click", () => {
     switchView("forum");
-    await loadQuestions(false);
+    loadQuestions(false);
   });
 
   // Star Rating buttons (FR-06)
   view.querySelectorAll(".rating-bar").forEach((bar) => {
     const aid = Number(bar.dataset.aid);
     const stars = [...bar.querySelectorAll(".star-btn")];
-    const starRow = bar.querySelector(".star-row");
 
     stars.forEach((btn) => {
       const starVal = Number(btn.dataset.star);
       btn.addEventListener("mouseenter", () => {
         stars.forEach((s) => s.classList.toggle("preview", Number(s.dataset.star) <= starVal));
+      });
+      btn.addEventListener("mouseleave", () => {
+        stars.forEach((s) => s.classList.remove("preview"));
       });
       btn.addEventListener("click", async () => {
         if (!state.user) {
@@ -1278,37 +1109,34 @@ function renderQuestionDetail(q) {
           openAuthModal("login");
           return;
         }
-        stars.forEach((s) => {
-          s.disabled = true;
+        if (stars.some((starButton) => starButton.disabled)) return;
+        stars.forEach((starButton) => {
+          starButton.disabled = true;
         });
         try {
           const res = await apiFetch(`/api/answers/${aid}/vote`, {
             method: "POST",
             body: JSON.stringify({ rating: starVal }),
           });
-          const activeCount = res.user_rating || 0;
+          const activeCount = res.user_rating || Math.round(res.avg_rating || 0);
           stars.forEach((s) => {
             s.classList.remove("preview");
             s.classList.toggle("filled", Number(s.dataset.star) <= activeCount);
-            s.setAttribute("aria-pressed", String(Number(s.dataset.star) <= activeCount));
           });
           const metaEl = document.getElementById(`rating-meta-${aid}`);
           const avgHtml = res.rating_count
             ? `<span class="rating-avg-badge">★ ${Number(res.avg_rating).toFixed(1)}</span> <span>(${res.rating_count} penilaian)</span>`
             : `<span>Belum ada rating</span>`;
           const userHtml = res.user_rating ? `<span class="muted-xs">&bull; Rating Anda: ${res.user_rating}★</span>` : "";
-          metaEl.innerHTML = `${avgHtml} ${userHtml}`;
+          if (metaEl) metaEl.innerHTML = `${avgHtml} ${userHtml}`;
         } catch (err) {
           showToast(err.message, "error");
         } finally {
-          stars.forEach((s) => {
-            s.disabled = false;
+          stars.forEach((starButton) => {
+            starButton.disabled = false;
           });
         }
       });
-    });
-    starRow.addEventListener("mouseleave", () => {
-      stars.forEach((s) => s.classList.remove("preview"));
     });
   });
 
@@ -1376,16 +1204,36 @@ function renderQuestionDetail(q) {
     submitBtn.disabled = true;
     submitBtn.textContent = "Mengirim...";
     try {
-      await apiFetch(`/api/questions/${q.question_id}/answers`, {
+      await ansPicker.waitUntilReady();
+      const createdAnswer = await apiFetch(`/api/questions/${q.question_id}/answers`, {
         method: "POST",
         body: JSON.stringify({
           answer_text: document.getElementById("answer-textarea").value,
           image_url: ansPicker.getValue(),
         }),
       });
+      q.answers.push(createdAnswer);
+      if (q.status === "Open") {
+        q.status = "Answered";
+        if (state.stats) {
+          state.stats.open_count = Math.max(0, state.stats.open_count - 1);
+          state.stats.answered_count += 1;
+        }
+      }
+      if (state.stats) {
+        state.stats.total_answers += 1;
+        applyStats(state.stats);
+      }
+      q.answers.sort(
+        (left, right) =>
+          Number(right.is_accepted) - Number(left.is_accepted) ||
+          Number(right.avg_rating) - Number(left.avg_rating) ||
+          Number(right.rating_count) - Number(left.rating_count) ||
+          String(left.created_at).localeCompare(String(right.created_at))
+      );
+      state.activeQuestion = q;
+      renderQuestionDetail(q);
       showToast("Jawaban berhasil ditambahkan!", "success");
-      await openQuestionDetail(q.question_id);
-      loadStats();
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
@@ -1557,7 +1405,6 @@ function openAdminUserModal(userObj) {
         <select class="form-control" id="au-role">
           <option value="mahasiswa" ${userObj?.role === "mahasiswa" ? "selected" : ""}>Mahasiswa</option>
           <option value="tutor" ${userObj?.role === "tutor" ? "selected" : ""}>Peer Tutor</option>
-          <option value="dosen" ${userObj?.role === "dosen" ? "selected" : ""}>Dosen</option>
           <option value="admin" ${userObj?.role === "admin" ? "selected" : ""}>Admin</option>
         </select>
       </div>
@@ -1711,6 +1558,7 @@ function renderModerationSubtab() {
         <div class="mod-card">
           <div class="q-card-top">
             <span class="status-badge status-${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
+            <span class="cat-badge">${escapeHtml(q.category_name)}</span>
             ${q.is_hidden ? `<span class="status-badge status-acc-suspended">Disembunyikan</span>` : ""}
             ${q.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
             <span class="muted-xs" style="margin-left:auto;">${escapeHtml(q.author_name)} &bull; ${formatDate(q.created_at)}</span>
