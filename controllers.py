@@ -91,15 +91,6 @@ class QuestionController:
     def detail(self, question_id: int, user: dict[str, Any] | None) -> dict[str, Any]:
         return self.question_service.get_question_detail(question_id, current_user=user)
 
-    def profile_activity(self, user: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-        return self.question_service.get_user_activity(int(user["user_id"]))
-
-    def delete_question(self, question_id: int, user: dict[str, Any]) -> dict[str, str]:
-        return self.question_service.delete_user_question(question_id, user)
-
-    def delete_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, str]:
-        return self.question_service.delete_user_answer(answer_id, user)
-
     def answer(self, question_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.question_service.create_answer(question_id, user, body)
 
@@ -109,9 +100,6 @@ class QuestionController:
 
     def vote(self, answer_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.vote_service.toggle_vote(answer_id, user, body)
-
-    def cancel_rating(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
-        return self.vote_service.cancel_vote(answer_id, user)
 
     def report(self, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.question_service.report_content(user, body)
