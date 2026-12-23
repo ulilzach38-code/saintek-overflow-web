@@ -278,7 +278,7 @@ function renderNotificationsList(items) {
     list.innerHTML = state.notifications
       .map(
         (n) => `
-        <div class="notif-item ${n.is_read ? "" : "unread"} ${n.question_id ? "notif-clickable" : ""}" ${n.question_id ? 'role="button" tabindex="0" data-question-id="${Number(n.question_id)}" aria-label="Buka pertanyaan terkait notifikasi"' : ""}>
+        <div class="notif-item ${n.is_read ? "" : "unread"} ${n.question_id ? "notif-clickable" : ""}" ${n.question_id ? `role="button" tabindex="0" data-question-id="${Number(n.question_id)}" aria-label="Buka pertanyaan terkait notifikasi"` : ""}>
           <div>${escapeHtml(n.message)}</div>
           <div class="muted-xs">${formatDate(n.created_at)}</div>
         </div>`
