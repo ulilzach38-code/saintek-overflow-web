@@ -460,6 +460,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     message TEXT NOT NULL,
+    question_id INTEGER,
     is_read INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
@@ -558,6 +559,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     notification_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     message TEXT NOT NULL,
+    question_id INTEGER REFERENCES questions(question_id) ON DELETE SET NULL,
     is_read SMALLINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -611,6 +613,13 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
                 raise
             finally:
                 conn.execute("PRAGMA foreign_keys = ON")
+
+    if conn.is_postgres:
+        conn.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS question_id INTEGER REFERENCES questions(question_id) ON DELETE SET NULL")
+    else:
+        notification_cols = [r["name"] for r in conn.execute("PRAGMA table_info(notifications)").fetchall()]
+        if "question_id" not in notification_cols:
+            conn.execute("ALTER TABLE notifications ADD COLUMN question_id INTEGER")
 
     for table_name in ("questions", "answers"):
         if conn.is_postgres:
