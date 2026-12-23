@@ -1525,3 +1525,14 @@ body.dark .tutor-achievement-badge {
   color: #f2cc72;
   border-color: rgba(214, 168, 75, 0.55);
 }
+
+
+.notif-clickable {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.notif-clickable:hover,
+.notif-clickable:focus-visible {
+  background: var(--primary-soft);
+  outline: none;
+}
