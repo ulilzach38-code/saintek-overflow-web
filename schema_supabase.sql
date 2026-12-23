@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     notification_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     message TEXT NOT NULL,
+    question_id INTEGER REFERENCES questions(question_id) ON DELETE SET NULL,
     is_read SMALLINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
