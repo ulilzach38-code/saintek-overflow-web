@@ -638,6 +638,28 @@ mark.hl {
   border-radius: 5px;
 }
 
+.tag-filter-btn {
+  cursor: pointer;
+  line-height: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tag-filter-btn:hover {
+  background: var(--sky-soft);
+  border-color: var(--accent);
+}
+
+.filter-clear-tag {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0 0.1rem;
+  cursor: pointer;
+}
+
 .q-meta {
   display: flex;
   align-items: center;
