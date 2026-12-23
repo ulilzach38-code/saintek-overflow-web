@@ -296,7 +296,10 @@ async function init() {
     const boot = await apiFetch("/api/bootstrap");
     state.user = boot.user || null;
     renderAuthArea();
-    if (state.user) renderNotificationsList(boot.notifications || []);
+    if (state.user) {
+      renderNotificationsList(boot.notifications || []);
+      startNotificationPolling();
+    }
 
     // Kegagalan memperbarui statistik tidak boleh menggagalkan feed.
     try {
@@ -443,25 +446,28 @@ function bindGlobalEvents() {
     await loadNotifications();
   });
 
-  const notificationList = document.getElementById("notif-list");
-  const openNotificationTarget = async (target) => {
-    const questionId = Number(target.dataset.questionId);
-    if (!Number.isInteger(questionId) || questionId <= 0) return;
-    document.getElementById("notif-dropdown").classList.add("hidden");
-    await openQuestionDetail(questionId);
-  };
-  notificationList.addEventListener("click", (e) => {
-    const target = e.target.closest("[data-question-id]");
-    if (target) openNotificationTarget(target);
-  });
-  notificationList.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    const target = e.target.closest("[data-question-id]");
-    if (target) {
-      e.preventDefault();
-      openNotificationTarget(target);
+  // Tangani klik notifikasi dari document (capture) agar tetap berfungsi
+  // meskipun isi daftar notifikasi dirender ulang.
+  const handleNotificationActivation = (e) => {
+    const target = e.target instanceof Element
+      ? e.target.closest("#notif-list [data-question-id]")
+      : null;
+    if (!target) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    if (e.type === "keydown") e.preventDefault();
+
+    const questionId = Number(target.getAttribute("data-question-id"));
+    if (!Number.isInteger(questionId) || questionId <= 0) {
+      showToast("Pertanyaan terkait notifikasi tidak ditemukan.", "error");
+      return;
     }
-  });
+    e.preventDefault();
+    e.stopPropagation();
+    document.getElementById("notif-dropdown").classList.add("hidden");
+    openQuestionDetail(questionId);
+  };
+  document.addEventListener("click", handleNotificationActivation, true);
+  document.addEventListener("keydown", handleNotificationActivation, true);
   document.addEventListener("click", (e) => {
     const wrapper = document.getElementById("notif-wrapper");
     if (!wrapper.contains(e.target)) {
@@ -762,9 +768,20 @@ async function loadNotifications() {
   try {
     const res = await apiFetch("/api/notifications");
     renderNotificationsList(res.items || []);
-  } catch {
-    // ignore
+  } catch (error) {
+    console.warn("Notifikasi gagal diperbarui:", error);
   }
+}
+
+// Perbarui notifikasi otomatis selama sesi login aktif.
+// Interval 8 detik agar notifikasi baru muncul tanpa refresh halaman.
+let notificationPollingTimer = null;
+function startNotificationPolling() {
+  if (notificationPollingTimer !== null) {
+    clearInterval(notificationPollingTimer);
+  }
+  if (!state.user) return;
+  notificationPollingTimer = setInterval(loadNotifications, 8000);
 }
 
 function openAuthModal(defaultTab = "login") {
