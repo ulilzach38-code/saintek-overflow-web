@@ -278,7 +278,7 @@ function renderNotificationsList(items) {
     list.innerHTML = state.notifications
       .map(
         (n) => `
-        <div class="notif-item ${n.is_read ? "" : "unread"}">
+        <div class="notif-item ${n.is_read ? "" : "unread"} ${n.question_id ? "notif-clickable" : ""}" ${n.question_id ? 'role="button" tabindex="0" data-question-id="${Number(n.question_id)}" aria-label="Buka pertanyaan terkait notifikasi"' : ""}>
           <div>${escapeHtml(n.message)}</div>
           <div class="muted-xs">${formatDate(n.created_at)}</div>
         </div>`
@@ -441,6 +441,26 @@ function bindGlobalEvents() {
   document.getElementById("mark-read-btn").addEventListener("click", async () => {
     await apiFetch("/api/notifications/read", { method: "POST" });
     await loadNotifications();
+  });
+
+  const notificationList = document.getElementById("notif-list");
+  const openNotificationTarget = async (target) => {
+    const questionId = Number(target.dataset.questionId);
+    if (!Number.isInteger(questionId) || questionId <= 0) return;
+    document.getElementById("notif-dropdown").classList.add("hidden");
+    await openQuestionDetail(questionId);
+  };
+  notificationList.addEventListener("click", (e) => {
+    const target = e.target.closest("[data-question-id]");
+    if (target) openNotificationTarget(target);
+  });
+  notificationList.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const target = e.target.closest("[data-question-id]");
+    if (target) {
+      e.preventDefault();
+      openNotificationTarget(target);
+    }
   });
   document.addEventListener("click", (e) => {
     const wrapper = document.getElementById("notif-wrapper");
