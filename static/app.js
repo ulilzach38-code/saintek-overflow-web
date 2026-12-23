@@ -377,6 +377,17 @@ function bindGlobalEvents() {
     if (e.target.id === "modal-backdrop") closeModal();
   });
 
+  document.getElementById("guide-btn").addEventListener("click", () => {
+    openModal("Panduan Tanya Jawab", `
+      <ul class="guide-list guide-modal-list">
+        <li>Gunakan fitur <strong>pencarian</strong> (min. 3 karakter) sebelum membuat pertanyaan baru.</li>
+        <li>Tulis judul yang spesifik, detail kendala, dan tag topik terkait.</li>
+        <li>Berikan <strong>Rating Bintang</strong> pada jawaban yang akurat dan membantu.</li>
+        <li>Tandai <strong>Resolved</strong> jika pertanyaan sudah terselesaikan.</li>
+      </ul>
+    `);
+  });
+
   // Search Form (FR-04, FR-08)
   const searchInput = document.getElementById("search-input");
   const clearBtn = document.getElementById("clear-search-btn");
