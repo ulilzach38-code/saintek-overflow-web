@@ -294,11 +294,13 @@ class PencarianService:
         keyword: str = "",
         category_id: int | None = None,
         is_search_action: bool = False,
+        tag_filter: str = "",
         conn: UnifiedConnection | None = None,
     ) -> dict[str, Any]:
         cleaned_kw = self.validate_keyword(keyword, is_search_action=is_search_action)
+        cleaned_tag = (tag_filter or "").strip().lower()
 
-        cache_key = f"search:{category_id}:{cleaned_kw.lower()}"
+        cache_key = f"search:{category_id}:{cleaned_kw.lower()}:tag:{(tag_filter or '').strip().lower()}"
         cached = cache_get(self.db_path, cache_key)
         if cached is not None:
             return cached
@@ -359,6 +361,10 @@ class PencarianService:
 
             for row in rows:
                 item = dict(row)
+                if cleaned_tag:
+                    question_tags = [tag.strip().lower() for tag in (item.get("tags") or "").split(",")]
+                    if cleaned_tag not in question_tags:
+                        continue
                 if not cleaned_kw:
                     item["relevance_score"] = 0
                     item["snippet"] = _make_snippet(item["description"], "")
