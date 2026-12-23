@@ -7,6 +7,7 @@ const state = {
   user: null,
   stats: null,
   keyword: "",
+  tag: "",
   questions: [],
   activeQuestion: null,
   detailReturnView: "forum",
@@ -403,10 +404,19 @@ function bindGlobalEvents() {
     searchInput.value = "";
     clearBtn.classList.add("hidden");
     state.keyword = "";
+    state.tag = "";
     hideSearchFeedback();
     switchView("forum");
     loadQuestions(false);
   });
+
+  document.addEventListener("click", (e) => {
+    const tagButton = e.target instanceof Element ? e.target.closest(".tag-filter-btn") : null;
+    if (!tagButton) return;
+    e.preventDefault();
+    e.stopPropagation();
+    filterQuestionsByTag(tagButton.dataset.tag || "");
+  }, true);
 
   document.getElementById("search-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -416,6 +426,7 @@ function bindGlobalEvents() {
       return;
     }
     state.keyword = val;
+    state.tag = "";
     switchView("forum");
     await loadQuestions(true);
   });
@@ -967,13 +978,34 @@ function hideSearchFeedback() {
   box.classList.add("hidden");
 }
 
+function filterQuestionsByTag(tag) {
+  const cleanTag = String(tag || "").trim();
+  if (!cleanTag) return;
+  state.tag = cleanTag;
+  state.keyword = "";
+  const searchInput = document.getElementById("search-input");
+  const clearBtn = document.getElementById("clear-search-btn");
+  if (searchInput) searchInput.value = "";
+  if (clearBtn) clearBtn.classList.add("hidden");
+  switchView("forum");
+  loadQuestions(false);
+}
+
 function renderActiveFilters() {
   const container = document.getElementById("active-filters");
   const chips = [];
   if (state.keyword) {
     chips.push(`<span class="filter-tag">Kata kunci: "${escapeHtml(state.keyword)}"</span>`);
   }
+  if (state.tag) {
+    chips.push(`<span class="filter-tag">Hashtag: #${escapeHtml(state.tag)} <button type="button" class="filter-clear-tag" aria-label="Hapus filter hashtag">×</button></span>`);
+  }
   container.innerHTML = chips.join("");
+  const clearTag = container.querySelector(".filter-clear-tag");
+  if (clearTag) clearTag.addEventListener("click", () => {
+    state.tag = "";
+    loadQuestions(false);
+  });
 }
 
 async function loadQuestions(isSearchAction = false) {
@@ -982,6 +1014,7 @@ async function loadQuestions(isSearchAction = false) {
 
   const params = new URLSearchParams();
   if (state.keyword) params.set("keyword", state.keyword);
+  if (state.tag) params.set("tag", state.tag);
   if (isSearchAction) params.set("search_action", "1");
 
   try {
@@ -1026,7 +1059,7 @@ function renderQuestionList(emptyMessage) {
         <p class="q-snippet">${highlightText(q.snippet || q.description, state.keyword)}</p>
         <div class="q-card-footer">
           <div class="tag-row">
-            ${tags.map((t) => `<span class="tag-pill">#${highlightText(t, state.keyword)}</span>`).join("")}
+            ${tags.map((t) => `<button type="button" class="tag-pill tag-filter-btn" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join("")}
           </div>
           <div class="q-meta">
             <span>💬 ${q.answer_count} jawaban</span>
@@ -1170,7 +1203,7 @@ function renderQuestionDetail(q) {
           : ""
       }
       <div class="tag-row" style="margin-bottom: 1rem;">
-        ${tags.map((t) => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("")}
+        ${tags.map((t) => `<button type="button" class="tag-pill tag-filter-btn" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join("")}
       </div>
       <div class="detail-actions">
         <div class="q-meta">
