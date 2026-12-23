@@ -1186,7 +1186,7 @@ function renderQuestionDetail(q) {
 
   view.innerHTML = `
     <div class="detail-back">
-      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; ${state.detailReturnView === "profile" ? "Kembali ke Profil" : "Kembali ke Daftar Pertanyaan"}</button>
+      <button type="button" id="back-feed-btn" class="btn btn-outline btn-sm">&larr; ${state.detailReturnView === "profile" ? "Kembali ke Profil" : state.detailReturnView === "admin" ? "Kembali ke Dashboard Admin" : "Kembali ke Daftar Pertanyaan"}</button>
     </div>
 
     <article class="card detail-card">
@@ -1314,6 +1314,11 @@ function renderQuestionDetail(q) {
     state.detailReturnView = "forum";
     if (returnView === "profile") {
       switchView("profile");
+      return;
+    }
+    if (returnView === "admin") {
+      switchView("admin");
+      renderModerationSubtab();
       return;
     }
     switchView("forum");
@@ -1776,6 +1781,7 @@ function renderModerationSubtab() {
           <strong>${escapeHtml(q.title)}</strong>
           <p class="muted-sm">${escapeHtml(q.description)}</p>
           <div class="mod-card-actions">
+            <button type="button" class="btn btn-primary btn-xs mod-view-question-btn" data-qid="${q.question_id}">Lihat Pertanyaan</button>
             ${
               !q.is_hidden
                 ? `<button type="button" class="btn btn-danger btn-xs mod-del-btn" data-type="question" data-cid="${q.question_id}" data-rid="" data-aid="${q.author_id}" data-aname="${escapeHtml(q.author_name)}">Hapus Konten</button>`
@@ -1835,6 +1841,12 @@ function renderModerationSubtab() {
         Number(btn.dataset.aid),
         btn.dataset.aname
       );
+    });
+  });
+
+  container.querySelectorAll(".mod-view-question-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openQuestionDetail(Number(btn.dataset.qid), "admin");
     });
   });
 
