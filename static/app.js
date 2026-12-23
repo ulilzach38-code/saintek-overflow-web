@@ -549,6 +549,7 @@ async function loadCurrentUser() {
     renderAuthArea();
     if (state.user) {
       await loadNotifications();
+      startNotificationPolling();
     }
   } catch {
     state.user = null;
@@ -596,6 +597,10 @@ function renderAuthArea() {
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
       state.user = null;
+      if (notificationPollingTimer !== null) {
+        clearInterval(notificationPollingTimer);
+        notificationPollingTimer = null;
+      }
       renderAuthArea();
       showToast("Anda telah keluar.", "info");
       if (state.view === "admin" || state.view === "profile") switchView("forum");
@@ -897,7 +902,8 @@ function openAuthModal(defaultTab = "login") {
       state.user = res.user;
       closeModal();
       renderAuthArea();
-      loadNotifications();
+      await loadNotifications();
+      startNotificationPolling();
       showToast(`Selamat datang, ${res.user.full_name}!`, "success");
       if (res.user.role === "admin") {
         openAdminDashboard();
@@ -933,6 +939,8 @@ function openAuthModal(defaultTab = "login") {
       state.user = res.user;
       closeModal();
       renderAuthArea();
+      await loadNotifications();
+      startNotificationPolling();
       await loadStats();
       showToast("Pendaftaran berhasil! Selamat datang di Saintek Overflow.", "success");
     } catch (err) {
