@@ -292,16 +292,21 @@ body {
 
 /* Main Layout */
 .main-container {
-  max-width: 1360px;
+  width: 100%;
+  max-width: none;
   margin: 1.25rem auto 3rem;
   padding: 0 1.25rem;
 }
 
 .forum-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 265px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
+}
+
+.sidebar-right {
+  display: none;
 }
 
 .card {
