@@ -105,7 +105,7 @@ body {
 }
 
 .brand-text strong {
-  font-size: 1.02rem;
+  font-size: 0.9rem;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
@@ -149,6 +149,30 @@ body {
   font-size: 0.9rem;
   outline: none;
   min-width: 0;
+}
+
+.guide-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.guide-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.guide-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.guide-dropdown {
+  position: absolute;
+  top: calc(100% + 0.65rem);
+  right: 0;
+  z-index: 60;
+  width: min(320px, calc(100vw - 2rem));
+  padding: 1rem;
+  box-shadow: var(--shadow-md);
+}
+.guide-dropdown .sidebar-section-title {
+  margin-bottom: 0.65rem;
 }
 
 .nav-actions {
@@ -419,6 +443,23 @@ body {
   margin: 0.25rem 0 0;
   font-size: 0.86rem;
   color: var(--text-muted);
+}
+
+.ask-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1rem;
+}
+.ask-strip strong {
+  font-size: 0.9rem;
+}
+.ask-strip p {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 
 /* Feed Toolbar & Alerts */
