@@ -424,7 +424,9 @@ class PencarianService:
 
             empty_message = None
             if not results:
-                if cleaned_kw:
+                if cleaned_tag:
+                    empty_message = f'Belum ada pertanyaan dengan hashtag "#{cleaned_tag}".'
+                elif cleaned_kw:
                     empty_message = "Pencarian tidak ditemukan. Coba gunakan kata kunci lain."
                 else:
                     empty_message = "Belum ada pertanyaan yang tersedia."
