@@ -50,9 +50,18 @@
         </form>
 
         <div class="nav-actions">
-          <button type="button" id="ask-btn" class="btn btn-accent btn-sm">
-            <span>+ Ajukan Pertanyaan</span>
-          </button>
+          <details class="guide-menu">
+            <summary class="btn btn-outline btn-sm">Panduan Tanya Jawab</summary>
+            <div class="guide-dropdown card">
+              <div class="sidebar-section-title">Panduan Tanya Jawab</div>
+              <ul class="guide-list">
+                <li>Gunakan fitur <strong>pencarian</strong> (min. 3 karakter) sebelum membuat pertanyaan baru.</li>
+                <li>Tulis judul yang spesifik, detail kendala, dan tag topik terkait.</li>
+                <li>Berikan <strong>Rating Bintang</strong> pada jawaban yang akurat dan membantu.</li>
+                <li>Tandai <strong>Resolved</strong> jika pertanyaan sudah terselesaikan.</li>
+              </ul>
+            </div>
+          </details>
 
           <button type="button" id="admin-nav-btn" class="btn btn-outline btn-sm hidden">
             Dashboard Admin
@@ -99,6 +108,16 @@
             </div>
           </div>
 
+          <div class="ask-strip card">
+            <div>
+              <strong>Punya pertanyaan seputar materi kuliah?</strong>
+              <p>Ajukan pertanyaan agar bisa dibahas bersama.</p>
+            </div>
+            <button type="button" id="ask-btn" class="btn btn-accent">
+              + Ajukan Pertanyaan
+            </button>
+          </div>
+
           <!-- Active Filter & Validation Banner -->
           <div id="search-feedback" class="alert hidden"></div>
 
@@ -114,17 +133,7 @@
         <div class="content-center hidden" id="question-detail-view"></div>
 
         <!-- Right Sidebar -->
-        <aside class="sidebar-right">
-          <div class="card sidebar-card">
-            <div class="sidebar-section-title">Panduan Tanya Jawab</div>
-            <ul class="guide-list">
-              <li>Gunakan fitur <strong>pencarian</strong> (min. 3 karakter) sebelum membuat pertanyaan baru.</li>
-              <li>Tulis judul yang spesifik, detail kendala, dan tag topik terkait.</li>
-              <li>Berikan <strong>Rating Bintang</strong> pada jawaban yang akurat dan membantu.</li>
-              <li>Tandai <strong>Resolved</strong> jika pertanyaan sudah terselesaikan.</li>
-            </ul>
-          </div>
-        </aside>
+        <aside class="sidebar-right"></aside>
       </section>
 
       <!-- User Profile View -->
