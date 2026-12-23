@@ -233,7 +233,7 @@ class AuthService:
         try:
             rows = active_conn.execute(
                 """
-                SELECT notification_id, message, is_read, created_at
+                SELECT notification_id, message, question_id, is_read, created_at
                 FROM notifications
                 WHERE user_id = ?
                 ORDER BY notification_id DESC
@@ -878,10 +878,11 @@ class QuestionService:
 
             if q_row["user_id"] != user["user_id"]:
                 conn.execute(
-                    "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
+                    "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
                     (
                         q_row["user_id"],
                         f"{user['full_name']} ({user['role'].capitalize()}) menjawab pertanyaan Anda: \"{q_row['title'][:60]}\"",
+                        question_id,
                     ),
                 )
             conn.commit()
@@ -1398,8 +1399,8 @@ class AdminService:
                 if action == "delete":
                     conn.execute("UPDATE questions SET is_hidden = 1 WHERE question_id = ?", (q_id,))
                     conn.execute(
-                        "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
-                        (author_id, f"Pertanyaan Anda \"{row['title'][:50]}\" dihapus oleh Admin. Alasan: {reason}"),
+                        "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
+                        (author_id, f"Pertanyaan Anda \"{row['title'][:50]}\" dihapus oleh Admin. Alasan: {reason}", q_id),
                     )
                 elif action == "edit":
                     updated_title = (new_title if new_title is not None else row["title"]).strip()
@@ -1411,8 +1412,8 @@ class AdminService:
                         (updated_title, updated_body, q_id),
                     )
                     conn.execute(
-                        "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
-                        (author_id, f"Pertanyaan Anda \"{updated_title[:50]}\" telah disunting oleh Admin agar sesuai pedoman komunitas."),
+                        "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
+                        (author_id, f"Pertanyaan Anda \"{updated_title[:50]}\" telah disunting oleh Admin agar sesuai pedoman komunitas.", q_id),
                     )
                 elif action == "approve":
                     conn.execute("UPDATE questions SET is_hidden = 0 WHERE question_id = ?", (q_id,))
@@ -1425,8 +1426,8 @@ class AdminService:
                 if action == "delete":
                     conn.execute("UPDATE answers SET is_hidden = 1 WHERE answer_id = ?", (a_id,))
                     conn.execute(
-                        "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
-                        (author_id, f"Jawaban Anda dihapus oleh Admin karena melanggar aturan. Alasan: {reason}"),
+                        "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
+                        (author_id, f"Jawaban Anda dihapus oleh Admin karena melanggar aturan. Alasan: {reason}", row["question_id"]),
                     )
                 elif action == "edit":
                     updated_body = (new_body if new_body is not None else row["answer_text"]).strip()
@@ -1437,8 +1438,8 @@ class AdminService:
                         (updated_body, a_id),
                     )
                     conn.execute(
-                        "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
-                        (author_id, "Jawaban Anda telah disunting oleh Admin (Edited by Admin) agar sesuai pedoman komunitas."),
+                        "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
+                        (author_id, "Jawaban Anda telah disunting oleh Admin (Edited by Admin) agar sesuai pedoman komunitas.", row["question_id"]),
                     )
                 elif action == "approve":
                     conn.execute("UPDATE answers SET is_hidden = 0 WHERE answer_id = ?", (a_id,))
