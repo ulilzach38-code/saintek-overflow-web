@@ -31,6 +31,7 @@ class SearchController:
         keyword = (query_params.get("keyword") or [""])[0]
         raw_cat = (query_params.get("category_id") or [""])[0]
         is_search_action = (query_params.get("search_action") or ["0"])[0] == "1"
+        tag_filter = (query_params.get("tag") or [""])[0]
 
         category_id = None
         if raw_cat and raw_cat != "all":
@@ -43,6 +44,7 @@ class SearchController:
             keyword=keyword,
             category_id=category_id,
             is_search_action=is_search_action,
+            tag_filter=tag_filter,
             conn=conn,
         )
 
