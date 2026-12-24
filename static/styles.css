@@ -741,6 +741,18 @@ mark.hl {
   background: linear-gradient(to right, rgba(5, 150, 105, 0.04), transparent);
 }
 
+.lecturer-confirmation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.58rem;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .answer-card.profile-answer-highlight {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-soft);
