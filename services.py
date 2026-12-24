@@ -814,6 +814,7 @@ class QuestionService:
                 """
                 SELECT a.*, u.username AS author_username, u.full_name AS author_name,
                        u.role AS author_role, u.prodi AS author_prodi,
+                       confirmer.full_name AS confirmed_by_name,
                        COALESCE(AVG(COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END)), 0) AS avg_rating,
                        COUNT(v.vote_id) AS rating_count,
                        MAX(CASE WHEN v.user_id = ? THEN COALESCE(v.rating, CASE WHEN v.vote_type = 'downvote' THEN 1 ELSE 5 END) ELSE NULL END) AS user_rating,
@@ -823,8 +824,9 @@ class QuestionService:
                 FROM answers a
                 JOIN users u ON u.user_id = a.user_id
                 LEFT JOIN votes v ON v.answer_id = a.answer_id
+                LEFT JOIN users confirmer ON confirmer.user_id = a.confirmed_by
                 WHERE a.question_id = ? AND a.is_hidden = 0
-                GROUP BY a.answer_id, u.username, u.full_name, u.role, u.prodi
+                GROUP BY a.answer_id, u.username, u.full_name, u.role, u.prodi, confirmer.full_name
                 ORDER BY a.is_accepted DESC, avg_rating DESC, rating_count DESC, a.created_at ASC
                 """,
                 (uid, question_id),
@@ -982,14 +984,22 @@ class QuestionService:
                 raise ValidationError("Pertanyaan belum memiliki jawaban untuk diselesaikan.", 400)
 
             if answer_id is not None:
+                if user.get("role") != "dosen":
+                    raise ValidationError("Hanya Dosen yang dapat mengonfirmasi jawaban terbaik.", 403)
                 ans = conn.execute(
                     "SELECT 1 FROM answers WHERE answer_id = ? AND question_id = ? AND is_hidden = 0",
                     (answer_id, question_id),
                 ).fetchone()
                 if not ans:
                     raise ValidationError("Jawaban tidak ditemukan pada pertanyaan ini.", 404)
-                conn.execute("UPDATE answers SET is_accepted = 0 WHERE question_id = ?", (question_id,))
-                conn.execute("UPDATE answers SET is_accepted = 1 WHERE answer_id = ?", (answer_id,))
+                conn.execute(
+                    "UPDATE answers SET is_accepted = 0, confirmed_by = NULL WHERE question_id = ?",
+                    (question_id,),
+                )
+                conn.execute(
+                    "UPDATE answers SET is_accepted = 1, confirmed_by = ? WHERE answer_id = ?",
+                    (user["user_id"], answer_id),
+                )
 
             conn.execute("UPDATE questions SET status = 'Resolved' WHERE question_id = ?", (question_id,))
             conn.commit()
@@ -998,6 +1008,55 @@ class QuestionService:
             conn.close()
 
         return self.get_question_detail(question_id, current_user=user, increment_view=False)
+
+    def confirm_best_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
+        if user.get("role") != "dosen":
+            raise ValidationError("Hanya Dosen yang dapat mengonfirmasi jawaban terbaik.", 403)
+        conn = get_connection(self.db_path, transactional=True)
+        try:
+            answer = conn.execute(
+                """SELECT a.answer_id, a.question_id
+                   FROM answers a JOIN questions q ON q.question_id = a.question_id
+                   WHERE a.answer_id = ? AND a.is_hidden = 0 AND q.is_hidden = 0""",
+                (answer_id,),
+            ).fetchone()
+            if not answer:
+                raise ValidationError("Jawaban tidak ditemukan atau telah dihapus.", 404)
+            conn.execute(
+                "UPDATE answers SET is_accepted = 0, confirmed_by = NULL WHERE question_id = ?",
+                (answer["question_id"],),
+            )
+            conn.execute(
+                "UPDATE answers SET is_accepted = 1, confirmed_by = ? WHERE answer_id = ?",
+                (user["user_id"], answer_id),
+            )
+            conn.commit()
+            cache_invalidate(self.db_path, (f"qdetail:{answer['question_id']}:",))
+        finally:
+            conn.close()
+        return self.get_question_detail(int(answer["question_id"]), current_user=user, increment_view=False)
+
+    def revoke_best_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
+        if user.get("role") != "dosen":
+            raise ValidationError("Hanya Dosen yang dapat mencabut konfirmasi jawaban terbaik.", 403)
+        conn = get_connection(self.db_path, transactional=True)
+        try:
+            answer = conn.execute(
+                """SELECT answer_id, question_id FROM answers
+                   WHERE answer_id = ? AND is_hidden = 0 AND is_accepted = 1""",
+                (answer_id,),
+            ).fetchone()
+            if not answer:
+                raise ValidationError("Konfirmasi jawaban tidak ditemukan.", 404)
+            conn.execute(
+                "UPDATE answers SET is_accepted = 0, confirmed_by = NULL WHERE answer_id = ?",
+                (answer_id,),
+            )
+            conn.commit()
+            cache_invalidate(self.db_path, (f"qdetail:{answer['question_id']}:",))
+        finally:
+            conn.close()
+        return self.get_question_detail(int(answer["question_id"]), current_user=user, increment_view=False)
 
     def report_content(self, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         question_id = payload.get("question_id")
