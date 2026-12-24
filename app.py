@@ -321,6 +321,13 @@ def create_handler(db_path: str = DB_PATH):
                     self._send_json(201, ans)
                     return
 
+                m_confirm = re.fullmatch(r"/api/answers/(\d+)/confirm", path)
+                if m_confirm:
+                    user = self._require_user()
+                    updated = question_ctrl.confirm_best_answer(int(m_confirm.group(1)), user)
+                    self._send_json(200, updated)
+                    return
+
                 m_comment = re.fullmatch(r"/api/answers/(\d+)/comments", path)
                 if m_comment:
                     user = self._require_user()
@@ -393,6 +400,13 @@ def create_handler(db_path: str = DB_PATH):
                     user = self._require_user()
                     res = question_ctrl.delete_question(int(m_question.group(1)), user)
                     self._send_json(200, res)
+                    return
+
+                m_confirm = re.fullmatch(r"/api/answers/(\d+)/confirm", path)
+                if m_confirm:
+                    user = self._require_user()
+                    updated = question_ctrl.revoke_best_answer(int(m_confirm.group(1)), user)
+                    self._send_json(200, updated)
                     return
 
                 m_answer_vote = re.fullmatch(r"/api/answers/(\d+)/vote", path)
