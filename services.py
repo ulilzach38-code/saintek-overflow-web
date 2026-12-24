@@ -830,6 +830,19 @@ class QuestionService:
                 (uid, question_id),
             ).fetchall()
 
+            comment_rows = conn.execute(
+                """SELECT ac.comment_id, ac.answer_id, ac.user_id, ac.comment_text, ac.created_at,
+                          u.full_name AS author_name, u.role AS author_role, u.prodi AS author_prodi
+                   FROM answer_comments ac JOIN answers a ON a.answer_id = ac.answer_id
+                   JOIN users u ON u.user_id = ac.user_id
+                   WHERE a.question_id = ? AND a.is_hidden = 0
+                   ORDER BY ac.created_at ASC, ac.comment_id ASC""", (question_id,),
+            ).fetchall()
+            comments_by_answer: dict[int, list[dict[str, Any]]] = {}
+            for comment_row in comment_rows:
+                comment = dict(comment_row)
+                comments_by_answer.setdefault(int(comment["answer_id"]), []).append(comment)
+
             if increment_view:
                 if is_postgres_configured(self.db_path):
                     _increment_views_async(self.db_path, question_id)
@@ -847,6 +860,7 @@ class QuestionService:
                 ad["avg_rating"] = round(float(ad.get("avg_rating") or 0), 1)
                 ad["rating_count"] = int(ad.get("rating_count") or 0)
                 ad["user_rating"] = int(ad["user_rating"]) if ad.get("user_rating") is not None else None
+                ad["comments"] = comments_by_answer.get(int(ad["answer_id"]), [])
                 ad["has_tutor_badge"] = (
                     ad.get("author_role") == "mahasiswa"
                     and int(ad.get("author_answer_count") or 0) >= 10
@@ -910,6 +924,40 @@ class QuestionService:
             res["rating_count"] = 0
             res["user_rating"] = None
             return res
+        finally:
+            conn.close()
+
+    def create_answer_comment(self, answer_id: int, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+        comment_text = (payload.get("comment_text") or "").strip()
+        if len(comment_text) < 2 or len(comment_text) > 1000:
+            raise ValidationError("Komentar harus berisi 2–1000 karakter.", 400)
+        conn = get_connection(self.db_path, transactional=True)
+        try:
+            answer = conn.execute(
+                """SELECT a.answer_id, a.question_id, a.user_id, a.is_hidden, q.is_hidden AS question_hidden
+                   FROM answers a JOIN questions q ON q.question_id = a.question_id
+                   WHERE a.answer_id = ?""", (answer_id,),
+            ).fetchone()
+            if not answer or answer["is_hidden"] or answer["question_hidden"]:
+                raise ValidationError("Jawaban tidak ditemukan atau telah dihapus.", 404)
+            comment_id = conn.insert_returning(
+                "INSERT INTO answer_comments (answer_id, user_id, comment_text) VALUES (?, ?, ?)",
+                (answer_id, user["user_id"], comment_text), "comment_id",
+            )
+            if int(answer["user_id"]) != int(user["user_id"]):
+                conn.execute(
+                    "INSERT INTO notifications (user_id, message, question_id) VALUES (?, ?, ?)",
+                    (answer["user_id"], f"{user['full_name']} membalas jawaban Anda.", answer["question_id"]),
+                )
+            row = conn.execute(
+                """SELECT ac.comment_id, ac.answer_id, ac.user_id, ac.comment_text, ac.created_at,
+                          u.full_name AS author_name, u.role AS author_role, u.prodi AS author_prodi
+                   FROM answer_comments ac JOIN users u ON u.user_id = ac.user_id
+                   WHERE ac.comment_id = ?""", (comment_id,),
+            ).fetchone()
+            conn.commit()
+            cache_invalidate(self.db_path, (f"qdetail:{answer['question_id']}:", f"notif:{answer['user_id']}"))
+            return dict(row)
         finally:
             conn.close()
 
