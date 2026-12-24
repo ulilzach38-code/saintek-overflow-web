@@ -409,6 +409,16 @@ CREATE TABLE IF NOT EXISTS answers (
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
 
+CREATE TABLE IF NOT EXISTS answer_comments (
+    comment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    answer_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    comment_text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (answer_id) REFERENCES answers(answer_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(user_id)
+);
+
 CREATE TABLE IF NOT EXISTS votes (
     vote_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -514,6 +524,14 @@ CREATE TABLE IF NOT EXISTS answers (
     is_accepted SMALLINT NOT NULL DEFAULT 0,
     is_hidden SMALLINT NOT NULL DEFAULT 0,
     edited_by_admin SMALLINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS answer_comments (
+    comment_id SERIAL PRIMARY KEY,
+    answer_id INTEGER NOT NULL REFERENCES answers(answer_id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(user_id),
+    comment_text TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -641,6 +659,25 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
             conn.execute(
                 "UPDATE votes SET rating = CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END WHERE rating IS NULL"
             )
+
+    if conn.is_postgres:
+        conn.execute("""CREATE TABLE IF NOT EXISTS answer_comments (
+            comment_id SERIAL PRIMARY KEY,
+            answer_id INTEGER NOT NULL REFERENCES answers(answer_id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(user_id),
+            comment_text TEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+    else:
+        conn.execute("""CREATE TABLE IF NOT EXISTS answer_comments (
+            comment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            answer_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            comment_text TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            FOREIGN KEY (answer_id) REFERENCES answers(answer_id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(user_id)
+        )""")
 
 
 def _is_pg_schema_ready(conn: UnifiedConnection) -> bool:
