@@ -321,7 +321,7 @@ def create_handler(db_path: str = DB_PATH):
                     self._send_json(201, ans)
                     return
 
-                m_comment = re.fullmatch(r"/api/answers/(\\d+)/comments", path)
+                m_comment = re.fullmatch(r"/api/answers/(\d+)/comments", path)
                 if m_comment:
                     user = self._require_user()
                     comment = question_ctrl.comment_answer(int(m_comment.group(1)), user, body)
