@@ -110,6 +110,12 @@ class QuestionController:
         answer_id = body.get("answer_id")
         return self.question_service.resolve_question(question_id, user, answer_id=answer_id)
 
+    def confirm_best_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
+        return self.question_service.confirm_best_answer(answer_id, user)
+
+    def revoke_best_answer(self, answer_id: int, user: dict[str, Any]) -> dict[str, Any]:
+        return self.question_service.revoke_best_answer(answer_id, user)
+
     def vote(self, answer_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.vote_service.toggle_vote(answer_id, user, body)
 
