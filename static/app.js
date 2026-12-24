@@ -1238,13 +1238,13 @@ function renderQuestionDetail(q) {
                   ? `<span class="rating-avg-badge">★ ${Number(a.avg_rating).toFixed(1)}</span> <span>(${a.rating_count} penilaian)</span>`
                   : `<span>Belum ada rating</span>`;
                 return `
-          <div class="card answer-card ${a.is_accepted ? "accepted" : ""}" data-aid="${a.answer_id}">
+          <div class="card answer-card ${a.is_accepted && a.confirmed_by_name ? "accepted" : ""}" data-aid="${a.answer_id}">
             <div class="answer-main">
               <div class="q-card-top">
                 <span class="role-badge role-${escapeHtml(a.author_role)}">${roleLabel(a.author_role)}</span>
                 <strong>${escapeHtml(a.author_name)}</strong>
                 ${renderTutorAchievementBadge(a.has_tutor_badge)}
-                ${a.is_accepted ? `<span class="status-badge status-Resolved">Jawaban Terbaik</span>` : ""}
+                ${a.is_accepted && a.confirmed_by_name ? `<span class="lecturer-confirmation-badge">Terkonfirmasi oleh dosen: ${escapeHtml(a.confirmed_by_name)}</span>` : ""}
                 ${a.edited_by_admin ? `<span class="edited-badge">(Edited by Admin)</span>` : ""}
                 <span class="muted-xs" style="margin-left:auto;">${formatDate(a.created_at)}</span>
               </div>
@@ -1291,8 +1291,8 @@ function renderQuestionDetail(q) {
                 <span>${escapeHtml(a.author_prodi)}</span>
                 <div style="display:flex; gap:0.45rem;">
                   ${
-                    canResolve && !a.is_accepted
-                      ? `<button type="button" class="btn btn-outline btn-xs accept-ans-btn" data-aid="${a.answer_id}">Pilih Jawaban Terbaik</button>`
+                    state.user?.role === "dosen"
+                      ? `<button type="button" class="btn btn-outline btn-xs accept-ans-btn" data-aid="${a.answer_id}">${a.is_accepted && a.confirmed_by_name ? "Cabut Konfirmasi" : "Konfirmasi Jawaban Terbaik"}</button>`
                       : ""
                   }
                   <button type="button" class="btn btn-outline btn-xs report-btn" data-type="answer" data-id="${a.answer_id}">Laporkan</button>
@@ -1447,15 +1447,15 @@ function renderQuestionDetail(q) {
 
   view.querySelectorAll(".accept-ans-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const answerId = Number(btn.dataset.aid);
+      const isConfirmed = btn.textContent.trim() === "Cabut Konfirmasi";
       try {
-        const updated = await apiFetch(`/api/questions/${q.question_id}/resolve`, {
-          method: "POST",
-          body: JSON.stringify({ answer_id: Number(btn.dataset.aid) }),
+        const updated = await apiFetch(`/api/answers/${answerId}/confirm`, {
+          method: isConfirmed ? "DELETE" : "POST",
         });
         state.activeQuestion = updated;
         renderQuestionDetail(updated);
-        await loadStats();
-        showToast("Jawaban terbaik dipilih & pertanyaan berstatus Resolved.", "success");
+        showToast(isConfirmed ? "Konfirmasi dosen berhasil dicabut." : "Jawaban berhasil dikonfirmasi oleh dosen.", "success");
       } catch (err) {
         showToast(err.message, "error");
       }
