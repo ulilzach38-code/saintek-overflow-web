@@ -402,6 +402,7 @@ CREATE TABLE IF NOT EXISTS answers (
     image_url TEXT,
     score INTEGER NOT NULL DEFAULT 0,
     is_accepted INTEGER NOT NULL DEFAULT 0,
+    confirmed_by INTEGER,
     is_hidden INTEGER NOT NULL DEFAULT 0,
     edited_by_admin INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -522,6 +523,7 @@ CREATE TABLE IF NOT EXISTS answers (
     image_url TEXT,
     score INTEGER NOT NULL DEFAULT 0,
     is_accepted SMALLINT NOT NULL DEFAULT 0,
+    confirmed_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
     is_hidden SMALLINT NOT NULL DEFAULT 0,
     edited_by_admin SMALLINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -659,6 +661,13 @@ def _ensure_schema_migrations(conn: UnifiedConnection) -> None:
             conn.execute(
                 "UPDATE votes SET rating = CASE WHEN vote_type = 'downvote' THEN 1 ELSE 5 END WHERE rating IS NULL"
             )
+
+    if conn.is_postgres:
+        conn.execute("ALTER TABLE answers ADD COLUMN IF NOT EXISTS confirmed_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL")
+    else:
+        answer_cols = [r["name"] for r in conn.execute("PRAGMA table_info(answers)").fetchall()]
+        if "confirmed_by" not in answer_cols:
+            conn.execute("ALTER TABLE answers ADD COLUMN confirmed_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL")
 
     if conn.is_postgres:
         conn.execute("""CREATE TABLE IF NOT EXISTS answer_comments (
