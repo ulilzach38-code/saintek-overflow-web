@@ -51,10 +51,13 @@ CREATE TABLE IF NOT EXISTS answers (
     image_url TEXT,
     score INTEGER NOT NULL DEFAULT 0,
     is_accepted SMALLINT NOT NULL DEFAULT 0,
+    confirmed_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
     is_hidden SMALLINT NOT NULL DEFAULT 0,
     edited_by_admin SMALLINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE answers ADD COLUMN IF NOT EXISTS confirmed_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS answer_comments (
     comment_id SERIAL PRIMARY KEY,
