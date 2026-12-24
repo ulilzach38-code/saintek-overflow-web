@@ -1269,6 +1269,24 @@ function renderQuestionDetail(q) {
                   ${userStars ? `<span class="muted-xs">&bull; Rating Anda: ${userStars}★</span>` : ""}
                 </div>
               </div>
+              <section class="answer-comments">
+                <div class="answer-comments-heading">Diskusi (${(a.comments || []).length})</div>
+                <div class="answer-comment-list">
+                  ${(a.comments || []).map((comment) => `
+                    <div class="answer-comment">
+                      <div class="answer-comment-meta">
+                        <strong>${escapeHtml(comment.author_name)}</strong>
+                        <span class="role-badge role-${escapeHtml(comment.author_role)}">${roleLabel(comment.author_role)}</span>
+                        <time>${formatDate(comment.created_at)}</time>
+                      </div>
+                      <p>${escapeHtml(comment.comment_text)}</p>
+                    </div>`).join("") || '<p class="answer-comments-empty">Belum ada balasan. Mulai diskusinya!</p>'}
+                </div>
+                <form class="answer-comment-form" data-aid="${a.answer_id}">
+                  <textarea class="form-control" name="comment_text" rows="2" maxlength="1000" placeholder="Tulis balasan untuk jawaban ini (maks. 1000 karakter)..."></textarea>
+                  <button type="submit" class="btn btn-outline btn-xs">Kirim Balasan</button>
+                </form>
+              </section>
               <div class="answer-footer">
                 <span>${escapeHtml(a.author_prodi)}</span>
                 <div style="display:flex; gap:0.45rem;">
@@ -1373,6 +1391,38 @@ function renderQuestionDetail(q) {
     });
     starRow.addEventListener("mouseleave", () => {
       stars.forEach((s) => s.classList.remove("preview"));
+    });
+  });
+
+  // Reply to any answer
+  view.querySelectorAll(".answer-comment-form").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.user) {
+        showToast("Silakan login terlebih dahulu untuk membalas jawaban.", "error");
+        openAuthModal("login");
+        return;
+      }
+      const textarea = form.querySelector("textarea[name='comment_text']");
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const commentText = textarea.value.trim();
+      if (commentText.length < 2) {
+        showToast("Balasan minimal 2 karakter.", "error");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        await apiFetch(`/api/answers/${Number(form.dataset.aid)}/comments`, {
+          method: "POST",
+          body: JSON.stringify({ comment_text: commentText }),
+        });
+        await openQuestionDetail(q.question_id);
+        showToast("Balasan berhasil dikirim.", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        submitBtn.disabled = false;
+      }
     });
   });
 
