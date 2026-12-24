@@ -103,6 +103,9 @@ class QuestionController:
     def answer(self, question_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         return self.question_service.create_answer(question_id, user, body)
 
+    def comment_answer(self, answer_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        return self.question_service.create_answer_comment(answer_id, user, body)
+
     def resolve(self, question_id: int, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         answer_id = body.get("answer_id")
         return self.question_service.resolve_question(question_id, user, answer_id=answer_id)
